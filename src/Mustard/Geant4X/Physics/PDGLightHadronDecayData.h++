@@ -20,7 +20,7 @@
 // GENERATED FILE - DO NOT EDIT.
 // toolVersion=0.1.0; tablesSHA256=5ca94682c440d13288d9d67c48cce4f4645332ac62743f04381cf90ec406546a
 // pdgEdition=2026; release=2026-05-30 13:41:24 PDT
-// buildID=pdg2026-g4.11.4.3-policy0.1.0-srcd6e50b9d66e6; g4Version=11.4.3
+// buildID=pdg2026-g4.11.4.3-policy0.1.0-srcc2e1518e27bb; g4Version=11.4.3
 // header=PDGLightHadronDecayData.h++; namespace=Mustard::Geant4X::PDGLightHadronDecayData
 
 #pragma once
@@ -4419,7 +4419,7 @@ inline constexpr std::string_view pdgEdition{"2026"};
 inline constexpr std::string_view dataReleaseTimestamp{"2026-05-30 13:41:24 PDT"};
 inline constexpr std::string_view databaseSHA256{"40dc2587d9ae912d26fafb6b41f300f341d2a1f4bd620ff5b5f03827c39453fe"};
 inline constexpr std::string_view policyVersion{"0.1.0"};
-inline constexpr std::string_view buildID{"pdg2026-g4.11.4.3-policy0.1.0-srcd6e50b9d66e6"};
+inline constexpr std::string_view buildID{"pdg2026-g4.11.4.3-policy0.1.0-srcc2e1518e27bb"};
 inline constexpr std::string_view g4Version{"11.4.3"};
 
 } // namespace PDGLightHadronDecayData
