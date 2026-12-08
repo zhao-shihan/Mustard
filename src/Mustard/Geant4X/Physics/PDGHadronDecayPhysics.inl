@@ -16,14 +16,18 @@
 // You should have received a copy of the GNU General Public License along with
 // Mustard. If not, see <https://www.gnu.org/licenses/>.
 
-#pragma once
+namespace Mustard::Geant4X::inline Physics {
 
-#include "G4PionDecayMakeSpin.hh"
+template<typename AChannelData, std::size_t N>
+auto PDGHadronDecayPhysics::CountModelChannels(const AChannelData (&channels)[N]) -> int {
+    using ModelFlag = decltype(channels[0].modelFlag);
+    int count{};
+    for (auto&& channel : channels) {
+        if (channel.modelFlag != ModelFlag::None) {
+            ++count;
+        }
+    }
+    return count;
+}
 
-namespace Mustard::Geant4X::inline Decay {
-
-class PionKaonDecayMakeSpin : public G4PionDecayMakeSpin {
-    using G4PionDecayMakeSpin::G4PionDecayMakeSpin;
-};
-
-} // namespace Mustard::Geant4X::inline Decay
+} // namespace Mustard::Geant4X::inline Physics

@@ -18,16 +18,22 @@
 
 #pragma once
 
-#include "G4VPhysicsConstructor.hh"
+#include "G4Decay.hh"
 
-namespace Mustard::Geant4X::inline Physics {
+namespace Mustard::Geant4X::inline Decay {
 
-class PionKaonDecayMakeSpinPhysics : public G4VPhysicsConstructor {
+/// @brief Decay-with-spin process for mesons with a two-body muon-neutrino channel.
+/// The two-body P -> mu nu channel polarizes the muon as in
+/// G4PionDecayMakeSpin::DaughterPolarization; decays with more than two daughters
+/// use a random muon polarization. It keeps the Geant4 `DECAY_PionMakeSpin` process
+/// subtype of the pion process it replaces. The process is particle-agnostic and is
+/// installed by MesonDecayMakeSpinPhysics.
+class MesonDecayMakeSpin final : public G4Decay {
 public:
-    PionKaonDecayMakeSpinPhysics(int verbose);
+    MesonDecayMakeSpin();
 
-    virtual auto ConstructParticle() -> void override;
-    virtual auto ConstructProcess() -> void override;
+protected:
+    auto DaughterPolarization(const G4Track& track, G4DecayProducts* products) -> void override;
 };
 
-} // namespace Mustard::Geant4X::inline Physics
+} // namespace Mustard::Geant4X::inline Decay
