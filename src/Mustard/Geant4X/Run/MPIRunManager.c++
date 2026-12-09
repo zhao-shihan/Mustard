@@ -32,28 +32,43 @@
 
 #include "fmt/format.h"
 
-#include <exception>
 #include <stdexcept>
-#include <streambuf>
 
 namespace Mustard::Geant4X::inline Run {
 
 namespace impl {
 
-FlipG4cout::FlipG4cout() {
-    if (mp1::comm_world().rank() != 0 or
-        not Env::VerboseLevelReach<'E'>()) {
-        static std::streambuf* gG4coutBufExchanger{};
-        gG4coutBufExchanger = G4cout.rdbuf(gG4coutBufExchanger);
+namespace {
+
+auto FlipG4cout(std::optional<ScopedG4coutSilencer>& g4coutSilencer) -> void {
+    if (mp1::comm_world().rank() == 0 and
+        Env::VerboseLevelReach<'E'>()) {
+        return;
     }
+    if (g4coutSilencer) {
+        g4coutSilencer.reset();
+    } else {
+        g4coutSilencer.emplace();
+    }
+}
+
+} // namespace
+
+PreG4RunManagerInitSinkG4cout::PreG4RunManagerInitSinkG4cout() :
+    fG4coutSilencer{} {
+    FlipG4cout(fG4coutSilencer);
+}
+
+PostG4RunManagerInitRestoreG4cout::PostG4RunManagerInitRestoreG4cout(PreG4RunManagerInitSinkG4cout* pre) {
+    FlipG4cout(pre->fG4coutSilencer);
 }
 
 } // namespace impl
 
 MPIRunManager::MPIRunManager() :
-    impl::PreG4RunManagerInitFlipG4cout{},
+    impl::PreG4RunManagerInitSinkG4cout{},
     G4RunManager{},
-    impl::PostG4RunManagerInitFlipG4cout{},
+    impl::PostG4RunManagerInitRestoreG4cout{this},
     fExecutor{"G4Run", "Simulation", "G4Event"},
     fMessengerRegister{this} {
     printModulo = -1;
@@ -75,7 +90,7 @@ auto MPIRunManager::BeamOn(int nEvent, gsl::czstring macroFile, int nSelect) -> 
     // gRandom is a handle of that same engine, hence reseeded with it. A process
     // whose environment installed no unified engine only has its CLHEP engine
     // reseeded.
-    if (auto randomEngine{CLHEP::HepRandom::getTheEngine()}) {
+    if (auto randomEngine{CLHEP::HepRandom::getTheEngine()}) [[likely]] {
         Parallel::ReseedRandomEngine(*randomEngine);
     } else {
         Exception<FatalException>("CLHEP global random engine has been uninstalled, cannot reseed it.");
@@ -85,7 +100,7 @@ auto MPIRunManager::BeamOn(int nEvent, gsl::czstring macroFile, int nSelect) -> 
 
 auto MPIRunManager::DoEventLoop(int nEvent, gsl::czstring macroFile, int nSelect) -> void {
     InitializeEventLoop(nEvent, macroFile, nSelect);
-    // Set name for message
+    // Set name for message. If nEvent is 0, currentRun can be nullptr.
     if (currentRun) {
         fExecutor.ExecutionName(fmt::format("G4Run {}", currentRun->GetRunID()));
     }
