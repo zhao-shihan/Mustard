@@ -18,6 +18,7 @@
 
 #include "Mustard/Geant4X/Management/Exception.h++"
 #include "Mustard/Geant4X/Utility/ConvertGeometry.h++"
+#include "Mustard/Geant4X/Utility/ScopedG4coutSilencer.h++"
 #include "Mustard/IO/CreateTemporaryFile.h++"
 #include "Mustard/IO/File.h++"
 
@@ -49,9 +50,8 @@ auto ConvertGeometryToGDMLText(const G4LogicalVolume* g4Geom) -> std::string {
         G4GDMLParser gdml;
         gdml.SetAddPointerToName(true);
         gdml.SetOutputFileOverwrite(true);
-        const auto g4coutBuf{G4cout.rdbuf(nullptr)};
+        ScopedG4coutSilencer silencer;
         gdml.Write(tempGDMLPath.generic_string(), g4Geom);
-        G4cout.rdbuf(g4coutBuf);
     }
     std::ostringstream tempText;
     tempText << File<std::ifstream>{std::move(tempGDMLPath)}->rdbuf();

@@ -20,6 +20,7 @@
 
 #include "Mustard/Execution/Executor.h++"
 #include "Mustard/Geant4X/Run/MPIRunMessenger.h++"
+#include "Mustard/Geant4X/Utility/ScopedG4coutSilencer.h++"
 
 #include "G4RunManager.hh"
 
@@ -27,35 +28,42 @@
 
 #include "gsl/gsl"
 
+#include <optional>
+
 namespace Mustard::Geant4X::inline Run {
 
 namespace impl {
 
-class FlipG4cout {
-protected:
-    FlipG4cout();
+class PreG4RunManagerInitSinkG4cout {
+    friend class PostG4RunManagerInitRestoreG4cout;
+
+public:
+    PreG4RunManagerInitSinkG4cout();
+
+private:
+    std::optional<ScopedG4coutSilencer> fG4coutSilencer;
 };
 
-class PreG4RunManagerInitFlipG4cout : private FlipG4cout {};
-
-class PostG4RunManagerInitFlipG4cout : private FlipG4cout {};
+class PostG4RunManagerInitRestoreG4cout {
+public:
+    PostG4RunManagerInitRestoreG4cout(PreG4RunManagerInitSinkG4cout* pre);
+};
 
 } // namespace impl
 
-class MPIRunManager : private impl::PreG4RunManagerInitFlipG4cout,
+class MPIRunManager : private impl::PreG4RunManagerInitSinkG4cout,
                       public G4RunManager,
-                      private impl::PostG4RunManagerInitFlipG4cout {
+                      private impl::PostG4RunManagerInitRestoreG4cout {
 public:
     MPIRunManager();
-    virtual ~MPIRunManager() = default;
 
     static auto GetRunManager() -> auto { return static_cast<MPIRunManager*>(G4RunManager::GetRunManager()); }
 
     auto PrintProgress(bool print) -> void;
     auto PrintProgressInterval(muc::chrono::seconds<double> t) -> void;
 
-    virtual auto BeamOn(int nEvent, gsl::czstring macroFile = nullptr, int nSelect = -1) -> void override;
-    virtual auto DoEventLoop(int nEvent, gsl::czstring macroFile, int nSelect) -> void override;
+    auto BeamOn(int nEvent, gsl::czstring macroFile = nullptr, int nSelect = -1) -> void override;
+    auto DoEventLoop(int nEvent, gsl::czstring macroFile, int nSelect) -> void override;
 
     auto PrintRunSummary() const -> void { fExecutor.PrintExecutionSummary(); }
 
