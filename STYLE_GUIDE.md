@@ -765,7 +765,7 @@ enum Status1 {
 
 ### Brace Initialization
 - **Always use brace initialization `{}` for initializers**
-- Only use parentheses `()` when really necessary (e.g., when avoid calling constructors construct from `std::initializer_list`)
+- Only use parentheses `()` when really necessary, for example to avoid a constructor overload that takes `std::initializer_list`, or when `{}` causes `clang-format` to produce clearly wrong formatting (for example, forcing a very short initializer onto its own line).
 - **Never use assignment `=` in initializer lists**
 
 ```cpp
