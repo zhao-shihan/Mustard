@@ -67,21 +67,26 @@ auto AcceptanceRejectionPhaseSpaceGenerator<M, N>::NearThresholdKineticFractionT
 template<int M, int N>
     requires(N >= 2)
 auto AcceptanceRejectionPhaseSpaceGenerator<M, N>::operator()(muc::rng_ref rng, InitialStateMomenta pI) -> Event {
-    const auto generateUnitWeight{[&](auto& generator) {
-        AcceptanceRejectionGenerator unweighted{generator};
-        return unweighted(rng, pI);
-    }};
     if constexpr (N == 2) {
-        return generateUnitWeight(fGENBOD);
-    } else if constexpr (N >= 5) {
-        return generateUnitWeight(fRAMBO);
+        // GENBOD has a constant weight for N = 2, so no rejection is needed.
+        auto event{fGENBOD(rng, pI)};
+        event.weight = 1;
+        return event;
     } else {
-        const auto cmE{this->CalculateCMEnergy(pI)};
-        const auto kineticFraction{(cmE - fGENBOD.SumMass()) / cmE};
-        if (kineticFraction < fNearThresholdKineticFractionThreshold) {
-            return generateUnitWeight(fGENBOD);
+        const auto generateUnitWeight{[&](auto& generator) {
+            AcceptanceRejectionGenerator unweighted{generator};
+            return unweighted(rng, pI);
+        }};
+        if constexpr (N >= 5) {
+            return generateUnitWeight(fRAMBO);
+        } else {
+            const auto cmE{this->CalculateCMEnergy(pI)};
+            const auto kineticFraction{(cmE - fGENBOD.SumMass()) / cmE};
+            if (kineticFraction < fNearThresholdKineticFractionThreshold) {
+                return generateUnitWeight(fGENBOD);
+            }
+            return generateUnitWeight(fRAMBO);
         }
-        return generateUnitWeight(fRAMBO);
     }
 }
 
