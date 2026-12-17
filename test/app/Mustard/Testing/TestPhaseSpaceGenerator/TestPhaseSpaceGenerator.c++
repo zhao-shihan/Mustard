@@ -106,12 +106,16 @@ auto TestPhaseSpaceGenerator::Main(int argc, char* argv[]) const -> int {
             {0.2, 0.1, 0.1 }
         };
         const auto ramboUpperBound{cachedRambo.WeightUpperBound(1.0)};
-        if (cachedRambo.WeightUpperBound(1.0 * (1 + 1e-12)) != ramboUpperBound) {
-            Throw<std::runtime_error>("RAMBO weight upper bound was not reused for a close c.m. energy.");
+        if (cachedRambo.WeightUpperBound(1.0) != ramboUpperBound) {
+            Throw<std::runtime_error>("RAMBO weight upper bound was not reused for an identical c.m. energy.");
+        }
+        const auto ramboUpperBoundAtCloseEnergy{cachedRambo.WeightUpperBound(1.0 * (1 + 1e-12))};
+        if (ramboUpperBoundAtCloseEnergy == ramboUpperBound) {
+            Throw<std::runtime_error>("RAMBO weight upper bound was reused for a different c.m. energy.");
         }
         cachedRambo.Mass(0, cachedRambo.Mass(0) * (1 + 1e-12));
-        if (cachedRambo.WeightUpperBound(1.0) != ramboUpperBound) {
-            Throw<std::runtime_error>("RAMBO weight upper bound was not reused for a close mass.");
+        if (cachedRambo.WeightUpperBound(1.0 * (1 + 1e-12)) == ramboUpperBoundAtCloseEnergy) {
+            Throw<std::runtime_error>("RAMBO weight upper bound was reused for a different mass.");
         }
         cachedRambo.Mass(0, 0.1);
         Mustard::RAMBO<1, 3> freshRambo{
@@ -126,12 +130,16 @@ auto TestPhaseSpaceGenerator::Main(int argc, char* argv[]) const -> int {
             {0.2, 0.1, 0.1 }
         };
         const auto genbodUpperBound{cachedGenbod.WeightUpperBound(1.0)};
-        if (cachedGenbod.WeightUpperBound(1.0 * (1 + 1e-12)) != genbodUpperBound) {
-            Throw<std::runtime_error>("GENBOD weight upper bound was not reused for a close c.m. energy.");
+        if (cachedGenbod.WeightUpperBound(1.0) != genbodUpperBound) {
+            Throw<std::runtime_error>("GENBOD weight upper bound was not reused for an identical c.m. energy.");
+        }
+        const auto genbodUpperBoundAtCloseEnergy{cachedGenbod.WeightUpperBound(1.0 * (1 + 1e-12))};
+        if (genbodUpperBoundAtCloseEnergy == genbodUpperBound) {
+            Throw<std::runtime_error>("GENBOD weight upper bound was reused for a different c.m. energy.");
         }
         cachedGenbod.Mass(0, cachedGenbod.Mass(0) * (1 + 1e-12));
-        if (cachedGenbod.WeightUpperBound(1.0) != genbodUpperBound) {
-            Throw<std::runtime_error>("GENBOD weight upper bound was not reused for a close mass.");
+        if (cachedGenbod.WeightUpperBound(1.0 * (1 + 1e-12)) == genbodUpperBoundAtCloseEnergy) {
+            Throw<std::runtime_error>("GENBOD weight upper bound was reused for a different mass.");
         }
         cachedGenbod.Mass(0, 0.1);
         Mustard::GENBOD<1, 3> freshGenbod{
@@ -140,6 +148,34 @@ auto TestPhaseSpaceGenerator::Main(int argc, char* argv[]) const -> int {
         };
         if (not(std::abs(cachedGenbod.WeightUpperBound(1.0) / freshGenbod.WeightUpperBound(1.0) - 1) < 1e-15)) {
             Throw<std::runtime_error>("GENBOD weight upper bound cache was not invalidated by a mass change.");
+        }
+    }
+
+    {
+        Mustard::RAMBO<1, 3> rambo{
+            {211, 321, 2212},
+            {0.2, 0.1, 0.1 }
+        };
+        const Mustard::RAMBO<1, 3>::RandomState genericRandomState{
+            0.11, 0.29, 0.37, 0.43,
+            0.17, 0.31, 0.53, 0.59,
+            0.23, 0.41, 0.47, 0.61};
+        const auto CheckEndpoint{[&](int i, double endpoint) {
+            auto u{genericRandomState};
+            u[4 * i + 2] = endpoint;
+            u[4 * i + 3] = endpoint;
+            const auto event{rambo(u, Mustard::VectorLor{1.0, {}})};
+            const auto finite{std::isfinite(event.weight) and event.weight > 0 and
+                              std::ranges::all_of(event.p, [](auto&& p) {
+                                  return std::isfinite(p.e()) and std::isfinite(p.px()) and std::isfinite(p.py()) and std::isfinite(p.pz());
+                              })};
+            if (not finite) {
+                Throw<std::runtime_error>("RAMBO produced an invalid event at a random-state endpoint.");
+            }
+        }};
+        for (auto i{0}; i < 3; ++i) {
+            CheckEndpoint(i, 0.);
+            CheckEndpoint(i, std::nextafter(1., 0.));
         }
     }
 

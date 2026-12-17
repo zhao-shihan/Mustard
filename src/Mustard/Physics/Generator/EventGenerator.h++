@@ -140,13 +140,13 @@ public:
 
 public:
     /// @brief Generate event according to initial state using precomputed random numbers
-    /// @param u Flat random numbers in 0--1 (D values required)
+    /// @param u Flat random numbers in [0, 1) (D values required)
     /// @param pI Initial-state 4-momenta (maybe ignored, depend on specific generator)
     /// @return Generated event
     virtual auto operator()(const RandomState& u, InitialStateMomenta pI) -> Event = 0;
     /// @brief Generate event in c.m. frame using precomputed random numbers.
     /// This overload is intended for generators with fixed c.m. energy (e.g. decay).
-    /// @param u Flat random numbers in 0--1 (D values required)
+    /// @param u Flat random numbers in [0, 1) (D values required)
     /// @return Generated event
     auto operator()(const RandomState& u) -> Event;
 

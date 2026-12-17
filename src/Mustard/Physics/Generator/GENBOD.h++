@@ -35,7 +35,6 @@
 #include <array>
 #include <cassert>
 #include <cmath>
-#include <functional>
 #include <limits>
 #include <utility>
 
@@ -86,7 +85,7 @@ public:
     GENBOD(const std::array<int, N>& pdgID, const std::array<double, N>& mass);
 
     /// @brief Generate event in c.m. frame using precomputed random numbers
-    /// @param u Flat random numbers in 0--1
+    /// @param u Flat random numbers in [0, 1)
     /// @param pI Initial-state 4-momenta
     /// @return Generated event
     virtual auto operator()(const RandomState& u, InitialStateMomenta pI) -> Event override;
@@ -98,8 +97,8 @@ public:
     /// @return Upper bound on the event weight
     /// @note Each two-body relative momentum is bounded by its maximum with the
     /// parent invariant mass at its upper limit and the daughter at its lower limit.
-    /// The result is cached and reused while cmE and each final-state mass are
-    /// close (muc::isclose) to their cached values.
+    /// The result is cached and reused when cmE and each final-state mass are
+    /// exactly equal to their cached values.
     auto WeightUpperBound(double cmE) const -> double;
     /// @brief Get an upper bound on the event weight for given initial-state momenta
     /// @param pI Initial-state 4-momenta

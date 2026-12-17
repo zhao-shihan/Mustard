@@ -21,21 +21,14 @@
 #include "Mustard/IO/PrettyLog.h++"
 #include "Mustard/Math/Vector.h++"
 #include "Mustard/Physics/Generator/VersatileEventGenerator.h++"
-#include "Mustard/Utility/FunctionAttribute.h++"
-
-#include "CLHEP/Units/SystemOfUnits.h"
 
 #include "muc/math"
 #include "muc/numeric"
 
-#include "fmt/format.h"
-
 #include <algorithm>
 #include <array>
 #include <cmath>
-#include <functional>
-#include <limits>
-#include <utility>
+#include <numbers>
 
 namespace Mustard::inline Physics::inline Generator {
 
@@ -52,9 +45,9 @@ namespace Mustard::inline Physics::inline Generator {
 /// Complexity: O(N), but typically (e.g. N < 10) slower than GENBOD when
 /// final states are massive. RAMBO will be faster with massless final states.
 ///
-/// However, RAMBO has following good properties:
-///  - For massless final states, RAMBO can generate weight=1 events.
-///  - For near-massless final states RAMBO can generate weight~1 events.
+/// However, RAMBO has the following good properties:
+///  - For massless final states, all generated events have the same weight.
+///  - For near-massless final states, event weights remain close to the massless weight.
 ///
 /// @tparam M Number of initial-state particles (M ≥ 1)
 /// @tparam N Number of final-state particles (N ≥ 2)
@@ -78,7 +71,7 @@ public:
     RAMBO(const std::array<int, N>& pdgID, const std::array<double, N>& mass);
 
     /// @brief Generate event in c.m. frame using precomputed random numbers
-    /// @param u Flat random numbers in 0--1
+    /// @param u Flat random numbers in [0, 1)
     /// @param pI Initial-state 4-momenta
     /// @return Generated event
     virtual auto operator()(const RandomState& u, InitialStateMomenta pI) -> Event override;
@@ -91,8 +84,8 @@ public:
     /// @note The bound is exact when at most two final-state particles are massive.
     /// For three or more massive particles, energy fractions are bounded above and
     /// the mass-effect factor is bounded by its product of maximum velocities.
-    /// The result is cached and reused while cmE and each final-state mass are
-    /// close (muc::isclose) to their cached values.
+    /// The result is cached and reused when cmE and each final-state mass are
+    /// exactly equal to their cached values.
     auto WeightUpperBound(double cmE) const -> double;
     /// @brief Get an upper bound on the event weight for given initial-state momenta
     /// @param pI Initial-state 4-momenta
@@ -100,8 +93,11 @@ public:
     auto WeightUpperBound(const InitialStateMomenta& pI) const -> double;
 
 private:
-    std::array<double, N> fWeightFactor;
-    mutable struct {
+    auto LogMasslessWeight(double cmE) const -> double;
+
+private:
+    std::array<double, N> fLogWeightFactor;
+    mutable struct WeightUpperBoundCache {
         double value;
         double cmE; // = 0 means uninitialized
         std::array<double, N> mass;

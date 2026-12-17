@@ -54,7 +54,7 @@ auto GENBOD<M, N>::operator()(const RandomState& u, InitialStateMomenta pI) -> E
 
     using Mustard::MathConstant::pi;
     constexpr auto denomCoeff{2 * muc::pow(2 * pi, 2 * N + 1) * muc::factorial(N - 2)};
-    Event event{.weight = std::pow(cmEk, N - 2) / (denomCoeff * cmE), .pdgID = this->fPDGID, .p = {}};
+    Event event{.weight = muc::pow(cmEk, N - 2) / (denomCoeff * cmE), .pdgID = this->fPDGID, .p = {}};
     std::array<double, N> pRel;
     for (int i{}; i < N - 1; ++i) {
         constexpr auto relativeMomentum{[](double m12, double m1, double m2) {
@@ -106,10 +106,8 @@ template<int M, int N>
     requires(N >= 2)
 auto GENBOD<M, N>::WeightUpperBound(double cmE) const -> double {
     this->CheckCMEnergy(cmE);
-    if (fWeightUpperBound.cmE > 0 and muc::isclose(cmE, fWeightUpperBound.cmE) and
-        muc::ranges::transform_reduce(
-            this->fMass, fWeightUpperBound.mass.cbegin(), true, std::logical_and<>{},
-            [](double a, double b) { return muc::isclose(a, b); })) {
+    if (fWeightUpperBound.cmE > 0 and
+        cmE == fWeightUpperBound.cmE and this->fMass == fWeightUpperBound.mass) {
         return fWeightUpperBound.value;
     }
 
