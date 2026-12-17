@@ -93,7 +93,7 @@ public:
     auto WeightUpperBound(const InitialStateMomenta& pI) const -> double;
 
 private:
-    auto LogMasslessWeight(double cmE) const -> double;
+    auto LogMasslessWeightFromLogCME(double logCME) const -> double;
 
 private:
     std::array<double, N> fLogWeightFactor;

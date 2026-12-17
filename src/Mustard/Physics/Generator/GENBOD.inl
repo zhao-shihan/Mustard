@@ -58,7 +58,9 @@ auto GENBOD<M, N>::operator()(const RandomState& u, InitialStateMomenta pI) -> E
     std::array<double, N> pRel;
     for (int i{}; i < N - 1; ++i) {
         constexpr auto relativeMomentum{[](double m12, double m1, double m2) {
-            return std::sqrt((m12 - m1 - m2) * (m12 + m1 + m2) * (m12 - m1 + m2) * (m12 + m1 - m2)) / (2 * m12);
+            // The Källén product can be slightly negative at a threshold due to roundoff.
+            const auto kallen{(m12 - m1 - m2) * (m12 + m1 + m2) * (m12 - m1 + m2) * (m12 + m1 - m2)};
+            return std::sqrt(std::max(0., kallen)) / (2 * m12);
         }};
         pRel[i] = relativeMomentum(invMass[i + 1], invMass[i], this->fMass[i + 1]);
         event.weight *= pRel[i];
@@ -122,11 +124,11 @@ auto GENBOD<M, N>::WeightUpperBound(double cmE) const -> double {
     double logProduct{};
     for (int i{}; i < N - 1; ++i) {
         const auto parent{cumulativeMass[i + 1] + delta};
-        const auto f1{delta};
-        const auto f2{2 * cumulativeMass[i + 1] + delta};
-        const auto f3{delta + 2 * mass[i + 1]};
-        const auto f4{2 * cumulativeMass[i] + delta};
-        logProduct += 0.5 * (std::log(f1) + std::log(f2) + std::log(f3) + std::log(f4)) - std::log(2 * parent);
+        const auto log1{std::log(delta)};
+        const auto log2{std::log(2 * cumulativeMass[i + 1] + delta)};
+        const auto log3{std::log(delta + 2 * mass[i + 1])};
+        const auto log4{std::log(2 * cumulativeMass[i] + delta)};
+        logProduct += 0.5 * (log1 + log2 + log3 + log4) - std::log(2 * parent);
     }
 
     using Mustard::MathConstant::pi;

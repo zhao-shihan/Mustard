@@ -52,10 +52,9 @@ auto RAMBO<M, N>::operator()(const RandomState& u, InitialStateMomenta pI) -> Ev
         const auto sinTheta{std::sqrt(1 - muc::pow(cosTheta, 2))};
         const auto phi{2 * std::numbers::pi * u[4 * i + 1]};
         const auto [sinPhi, cosPhi]{muc::sincos(phi)};
-        const auto SafeLog{[](double x) { // Random numbers are in [0, 1)
-            return std::log(x > 0 ? x : muc::default_abs_tol<double>);
-        }};
-        const auto q0{-(SafeLog(u[4 * i + 2]) + SafeLog(u[4 * i + 3]))};
+        // Random numbers are in [0, 1); only the zero product needs a guard.
+        const auto product{u[4 * i + 2] * u[4 * i + 3]};
+        const auto q0{-std::log(product > 0 ? product : muc::default_abs_tol<double>)};
         p[i] = {q0 * sinTheta * sinPhi, q0 * sinTheta * cosPhi, q0 * cosTheta, q0};
         sumP += p[i];
     }
@@ -66,15 +65,14 @@ auto RAMBO<M, N>::operator()(const RandomState& u, InitialStateMomenta pI) -> Ev
     const auto gamma{sumP.e() / invariantMass};
     const auto alpha{1 / (1 + gamma)};
     const auto conformalScale{cmE / invariantMass};
-    for (auto&& particle : p) {
-        const auto energy{particle.e()};
-        const auto momentum{particle.vect()};
-        const auto boostDotP{conformalBoost * momentum};
-        particle = {conformalScale * (gamma * energy + boostDotP),
-                    conformalScale * (momentum + conformalBoost * (energy + alpha * boostDotP))};
+    for (auto&& q : p) {
+        const auto boostDotP{conformalBoost * q.vect()};
+        q = {conformalScale * (gamma * q.e() + boostDotP),
+             conformalScale * (q.vect() + conformalBoost * (q.e() + alpha * boostDotP))};
     }
 
-    auto logWeight{LogMasslessWeight(cmE)};
+    const auto logCME{std::log(cmE)};
+    auto logWeight{LogMasslessWeightFromLogCME(logCME)};
     // Rescale the momenta if any final-state particle is massive.
     if (this->fSumMass != 0) {
         const auto& mass{this->fMass};
@@ -86,8 +84,16 @@ auto RAMBO<M, N>::operator()(const RandomState& u, InitialStateMomenta pI) -> Ev
         }
 
         // Rescale the momenta so that sum_i sqrt(m_i^2 + x^2 p_i^2) = cmE.
-        const auto totalMassFraction{this->fSumMass / cmE};
-        const auto maxMassScale{std::sqrt(1 - muc::pow(totalMassFraction, 2))};
+        // For N = 2 the mass scale can sit at the kinematic upper bound; use
+        // a strictly wider bracket to avoid a spurious endpoint convergence
+        // failure from floating-point roundoff.
+        const auto rootUpperBound{[&] {
+            if constexpr (N == 2) {
+                return 2.;
+            } else {
+                return std::sqrt(1 - muc::pow(this->fSumMass / cmE, 2));
+            }
+        }()};
         const auto [massScale, converged]{muc::find_root::brent(
             [&](auto scale) {
                 auto residual{-cmE};
@@ -96,7 +102,7 @@ auto RAMBO<M, N>::operator()(const RandomState& u, InitialStateMomenta pI) -> Ev
                 }
                 return residual;
             },
-            0., maxMassScale)};
+            0., rootUpperBound)};
         if (not converged) [[unlikely]] {
             PrintWarning("Momentum scale not converged.");
         }
@@ -109,10 +115,10 @@ auto RAMBO<M, N>::operator()(const RandomState& u, InitialStateMomenta pI) -> Ev
             const auto energy{std::sqrt(massSquared[i] + muc::pow(momentum, 2))};
             p[i] = {energy, massScale * p[i].vect()};
             const auto beta{momentum / energy};
-            logBetaProduct += std::log(momentum) - std::log(energy);
+            logBetaProduct += std::log(beta);
             momentumBetaSum += momentum * beta;
         }
-        logWeight += (2 * N - 3) * std::log(massScale) + logBetaProduct + std::log(cmE) - std::log(momentumBetaSum);
+        logWeight += (2 * N - 3) * std::log(massScale) + logBetaProduct + logCME - std::log(momentumBetaSum);
     }
 
     Event event{.weight = std::exp(logWeight), .pdgID = this->fPDGID, .p = p};
@@ -129,7 +135,8 @@ auto RAMBO<M, N>::WeightUpperBound(double cmE) const -> double {
     }
 
     // Work in log space to avoid intermediate overflow/underflow of products.
-    auto logWeight{LogMasslessWeight(cmE)};
+    const auto logCME{std::log(cmE)};
+    auto logWeight{LogMasslessWeightFromLogCME(logCME)};
     const auto& mass{this->fMass};
     std::array<double, N> massFraction{};
     auto nMassive{0};
@@ -172,8 +179,8 @@ auto RAMBO<M, N>::WeightUpperBound(const InitialStateMomenta& pI) const -> doubl
 
 template<int M, int N>
     requires(N >= 2)
-auto RAMBO<M, N>::LogMasslessWeight(double cmE) const -> double {
-    return (2 * N - 4) * std::log(cmE) + fLogWeightFactor[N - 1];
+auto RAMBO<M, N>::LogMasslessWeightFromLogCME(double logCME) const -> double {
+    return (2 * N - 4) * logCME + fLogWeightFactor[N - 1];
 }
 
 } // namespace Mustard::inline Physics::inline Generator
