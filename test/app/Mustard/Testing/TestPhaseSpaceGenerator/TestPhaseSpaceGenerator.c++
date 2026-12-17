@@ -23,6 +23,7 @@
 #include "Mustard/IO/PrettyLog.h++"
 #include "Mustard/Math/Vector.h++"
 #include "Mustard/Physics/Generator/AcceptanceRejectionGenerator.h++"
+#include "Mustard/Physics/Generator/AcceptanceRejectionPhaseSpaceGenerator.h++"
 #include "Mustard/Physics/Generator/EventGenerator.h++"
 #include "Mustard/Physics/Generator/GENBOD.h++"
 #include "Mustard/Physics/Generator/RAMBO.h++"
@@ -35,6 +36,7 @@
 #include "muc/math"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstdlib>
 #include <stdexcept>
@@ -42,7 +44,7 @@
 namespace Mustard::Testing {
 
 TestPhaseSpaceGenerator::TestPhaseSpaceGenerator() :
-    Subprogram{"TestPhaseSpaceGenerator", "Test Mustard::Physics::GENBOD and RAMBO."} {}
+    Subprogram{"TestPhaseSpaceGenerator", "Test Mustard::Physics phase-space generators."} {}
 
 auto TestPhaseSpaceGenerator::Main(int argc, char* argv[]) const -> int {
     Mustard::CLI::MonteCarloCLI<> cli;
@@ -84,6 +86,111 @@ auto TestPhaseSpaceGenerator::Main(int argc, char* argv[]) const -> int {
         }
     }};
 
+    const auto CheckAcceptanceRejectionPhaseSpaceGenerator{[](auto& generator, double cmE) {
+        for (int i{}; i < 100; ++i) {
+            const auto event{generator(Mustard::VectorLor{cmE, {}})};
+            if (event.weight != 1) {
+                Throw<std::runtime_error>("Acceptance-rejection phase-space generator returned a non-unit weight.");
+            }
+            if (not std::ranges::all_of(event.p, [](auto&& p) {
+                    return std::isfinite(p.e()) and std::isfinite(p.px()) and
+                           std::isfinite(p.py()) and std::isfinite(p.pz());
+                })) {
+                Throw<std::runtime_error>("Acceptance-rejection phase-space generator produced a non-finite event.");
+            }
+        }
+    }};
+
+    {
+        Mustard::AcceptanceRejectionPhaseSpaceGenerator<1, 2> generator{
+            {211, -211},
+            {0.1, 0.2 }
+        };
+        if (not(std::abs(generator.NearThresholdKineticFractionThreshold() - 0.2) < 1e-15)) {
+            Throw<std::runtime_error>("Invalid default near-threshold kinetic fraction threshold.");
+        }
+        generator.NearThresholdKineticFractionThreshold(0.5);
+        if (not(std::abs(generator.NearThresholdKineticFractionThreshold() - 0.5) < 1e-15)) {
+            Throw<std::runtime_error>("Failed to set near-threshold kinetic fraction threshold.");
+        }
+        generator.PDGID({-211, 211});
+        if (generator.PDGID(0) != -211 or generator.PDGID(1) != 211) {
+            Throw<std::runtime_error>("Failed to set final-state PDG IDs.");
+        }
+        generator.Mass({0.2, 0.1});
+        if (not(std::abs(generator.Mass(0) - 0.2) < 1e-15) or not(std::abs(generator.Mass(1) - 0.1) < 1e-15)) {
+            Throw<std::runtime_error>("Failed to set final-state masses.");
+        }
+        if (not(std::abs(generator.SumMass() - 0.3) < 1e-15)) {
+            Throw<std::runtime_error>("Failed to get the sum of final-state masses.");
+        }
+        CheckAcceptanceRejectionPhaseSpaceGenerator(generator, 1.0);
+    }
+
+    {
+        Mustard::AcceptanceRejectionPhaseSpaceGenerator<1, 3> generator{
+            {211, 321, 2212},
+            {0.2, 0.1, 0.1 }
+        };
+        CheckAcceptanceRejectionPhaseSpaceGenerator(generator, 1.0);
+        generator.NearThresholdKineticFractionThreshold(0.0);
+        CheckAcceptanceRejectionPhaseSpaceGenerator(generator, 1.0);
+        generator.NearThresholdKineticFractionThreshold(1.0);
+        CheckAcceptanceRejectionPhaseSpaceGenerator(generator, 1.0);
+    }
+
+    {
+        Mustard::AcceptanceRejectionPhaseSpaceGenerator<1, 4> generator{
+            {211, 321, 2212, 211},
+            {0.2, 0.1, 0.1,  0.2}
+        };
+        generator.NearThresholdKineticFractionThreshold(1.0);
+        CheckAcceptanceRejectionPhaseSpaceGenerator(generator, 2.0);
+    }
+
+    {
+        Mustard::AcceptanceRejectionPhaseSpaceGenerator<1, 5> generator{
+            {211, 321, 2212, 211, 22 },
+            {0.2, 0.1, 0.1,  0.2, 0.0}
+        };
+        generator.PDGID(0, 111);
+        generator.Mass(0, 0.3);
+        if (generator.PDGID(0) != 111 or not(std::abs(generator.Mass(0) - 0.3) < 1e-15) or
+            not(std::abs(generator.SumMass() - 0.7) < 1e-15)) {
+            Throw<std::runtime_error>("Failed to update backend configuration.");
+        }
+        {
+            const auto event{generator(Mustard::VectorLor{1.0, {}})};
+            if (event.pdgID[0] != 111 or not(std::abs(event.p[0].m() - 0.3) < 1e-12)) {
+                Throw<std::runtime_error>("Failed to propagate backend configuration to RAMBO.");
+            }
+        }
+        CheckAcceptanceRejectionPhaseSpaceGenerator(generator, 1.0);
+    }
+
+    {
+        Mustard::AcceptanceRejectionPhaseSpaceGenerator<2, 2> generator{
+            {211, -211},
+            {0.1, 0.2 }
+        };
+        const std::array<Mustard::VectorLor, 2> pI{
+            Mustard::VectorLor{0.5, {}},
+            Mustard::VectorLor{0.5, {}}
+        };
+        for (int i{}; i < 100; ++i) {
+            const auto event{generator(pI)};
+            if (event.weight != 1) {
+                Throw<std::runtime_error>("Acceptance-rejection phase-space generator returned a non-unit weight for M>1.");
+            }
+            if (not std::ranges::all_of(event.p, [](auto&& p) {
+                    return std::isfinite(p.e()) and std::isfinite(p.px()) and
+                           std::isfinite(p.py()) and std::isfinite(p.pz());
+                })) {
+                Throw<std::runtime_error>("Acceptance-rejection phase-space generator produced a non-finite event for M>1.");
+            }
+        }
+    }
+
     {
         Mustard::RAMBO<1, 3> masslessRambo{
             {-11, -14, 12},
@@ -100,6 +207,9 @@ auto TestPhaseSpaceGenerator::Main(int argc, char* argv[]) const -> int {
         const auto twoBodyWeight{twoBodyGenbod(Mustard::VectorLor{1.0, {}}).weight};
         if (not(std::abs(twoBodyGenbod.WeightUpperBound(1.0) / twoBodyWeight - 1) < 1e-7)) {
             Throw<std::runtime_error>("Two-body GENBOD weight upper bound is not tight.");
+        }
+        if (not(std::abs(twoBodyGenbod.SumMass() - 0.3) < 1e-15)) {
+            Throw<std::runtime_error>("Incorrect sum of final-state masses.");
         }
         Mustard::RAMBO<1, 3> cachedRambo{
             {211, 321, 2212},
