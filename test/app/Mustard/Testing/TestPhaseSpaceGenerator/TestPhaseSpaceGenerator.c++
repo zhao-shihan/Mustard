@@ -20,6 +20,9 @@
 #include "Mustard/Env/MPIMonteCarloEnv.h++"
 #include "Mustard/Execution/Executor.h++"
 #include "Mustard/IO/File.h++"
+#include "Mustard/IO/PrettyLog.h++"
+#include "Mustard/Math/Vector.h++"
+#include "Mustard/Physics/Generator/AcceptanceRejectionGenerator.h++"
 #include "Mustard/Physics/Generator/EventGenerator.h++"
 #include "Mustard/Physics/Generator/GENBOD.h++"
 #include "Mustard/Physics/Generator/RAMBO.h++"
@@ -31,7 +34,10 @@
 
 #include "muc/math"
 
+#include <algorithm>
+#include <cmath>
 #include <cstdlib>
+#include <stdexcept>
 
 namespace Mustard::Testing {
 
@@ -50,6 +56,92 @@ auto TestPhaseSpaceGenerator::Main(int argc, char* argv[]) const -> int {
     const auto nEvent{cli->get<unsigned long long>("n")};
     const auto nBin{gsl::narrow<int>(muc::llround(std::sqrt(nEvent / 100000)))};
     Mustard::Executor<unsigned long long> executor{"Generation", "Generation", "sample"};
+
+    const auto CheckWeightUpperBound{[](auto& generator, double cmE) {
+        const auto upperBound{generator.WeightUpperBound(cmE)};
+        const auto upperBoundFromMomenta{generator.WeightUpperBound(Mustard::VectorLor{cmE, {}})};
+        if (not std::isfinite(upperBound) or upperBound <= 0) {
+            Throw<std::runtime_error>("Invalid weight upper bound.");
+        }
+        if (not(std::abs(upperBoundFromMomenta / upperBound - 1) < 1e-12)) {
+            Throw<std::runtime_error>("Weight upper bound depends on the c.m. energy input overload.");
+        }
+        for (int i{}; i < 10000; ++i) {
+            const auto event{generator(Mustard::VectorLor{cmE, {}})};
+            if (event.weight > upperBound * (1 + 1e-9)) {
+                Throw<std::runtime_error>("Generated event weight exceeds the upper bound.");
+            }
+        }
+    }};
+
+    const auto CheckAcceptanceRejectionGenerator{[](auto& generator, double cmE) {
+        Mustard::AcceptanceRejectionGenerator arGenerator{generator};
+        for (int i{}; i < 1000; ++i) {
+            const auto event{arGenerator(Mustard::VectorLor{cmE, {}})};
+            if (event.weight != 1) {
+                Throw<std::runtime_error>("Acceptance-rejection generator returned a non-unit weight.");
+            }
+        }
+    }};
+
+    {
+        Mustard::RAMBO<1, 3> masslessRambo{
+            {-11, -14, 12},
+            {0,   0,   0 }
+        };
+        const auto masslessWeight{masslessRambo(Mustard::VectorLor{1.0, {}}).weight};
+        if (not(std::abs(masslessRambo.WeightUpperBound(1.0) / masslessWeight - 1) < 1e-7)) {
+            Throw<std::runtime_error>("Massless RAMBO weight upper bound is not tight.");
+        }
+        Mustard::GENBOD<1, 2> twoBodyGenbod{
+            {211, -211},
+            {0.1, 0.2 }
+        };
+        const auto twoBodyWeight{twoBodyGenbod(Mustard::VectorLor{1.0, {}}).weight};
+        if (not(std::abs(twoBodyGenbod.WeightUpperBound(1.0) / twoBodyWeight - 1) < 1e-7)) {
+            Throw<std::runtime_error>("Two-body GENBOD weight upper bound is not tight.");
+        }
+        Mustard::RAMBO<1, 3> cachedRambo{
+            {211, 321, 2212},
+            {0.2, 0.1, 0.1 }
+        };
+        const auto ramboUpperBound{cachedRambo.WeightUpperBound(1.0)};
+        if (cachedRambo.WeightUpperBound(1.0 * (1 + 1e-12)) != ramboUpperBound) {
+            Throw<std::runtime_error>("RAMBO weight upper bound was not reused for a close c.m. energy.");
+        }
+        cachedRambo.Mass(0, cachedRambo.Mass(0) * (1 + 1e-12));
+        if (cachedRambo.WeightUpperBound(1.0) != ramboUpperBound) {
+            Throw<std::runtime_error>("RAMBO weight upper bound was not reused for a close mass.");
+        }
+        cachedRambo.Mass(0, 0.1);
+        Mustard::RAMBO<1, 3> freshRambo{
+            {211, 321, 2212},
+            {0.1, 0.1, 0.1 }
+        };
+        if (not(std::abs(cachedRambo.WeightUpperBound(1.0) / freshRambo.WeightUpperBound(1.0) - 1) < 1e-15)) {
+            Throw<std::runtime_error>("RAMBO weight upper bound cache was not invalidated by a mass change.");
+        }
+        Mustard::GENBOD<1, 3> cachedGenbod{
+            {211, 321, 2212},
+            {0.2, 0.1, 0.1 }
+        };
+        const auto genbodUpperBound{cachedGenbod.WeightUpperBound(1.0)};
+        if (cachedGenbod.WeightUpperBound(1.0 * (1 + 1e-12)) != genbodUpperBound) {
+            Throw<std::runtime_error>("GENBOD weight upper bound was not reused for a close c.m. energy.");
+        }
+        cachedGenbod.Mass(0, cachedGenbod.Mass(0) * (1 + 1e-12));
+        if (cachedGenbod.WeightUpperBound(1.0) != genbodUpperBound) {
+            Throw<std::runtime_error>("GENBOD weight upper bound was not reused for a close mass.");
+        }
+        cachedGenbod.Mass(0, 0.1);
+        Mustard::GENBOD<1, 3> freshGenbod{
+            {211, 321, 2212},
+            {0.1, 0.1, 0.1 }
+        };
+        if (not(std::abs(cachedGenbod.WeightUpperBound(1.0) / freshGenbod.WeightUpperBound(1.0) - 1) < 1e-15)) {
+            Throw<std::runtime_error>("GENBOD weight upper bound cache was not invalidated by a mass change.");
+        }
+    }
 
     constexpr auto FillDalitzPlot{[](Mustard::EventGenerator<1, 3>& generator,
                                      double cmE, TH2D& dalitzPlot, TH2D& UnweightedPlot) {
@@ -77,6 +169,8 @@ auto TestPhaseSpaceGenerator::Main(int argc, char* argv[]) const -> int {
     constexpr auto mKPUp{muc::pow(mLc - mPi, 2)};
 
     Mustard::GENBOD<1, 3> genbodLc2PiKP({211, -321, 2212}, {mPi, mK, mP});
+    CheckWeightUpperBound(genbodLc2PiKP, mLc);
+    CheckAcceptanceRejectionGenerator(genbodLc2PiKP, mLc);
     TH2D genbodLc2PiKPDalitzPlot{"GENBOD_Lc2PiKP", "GENBOD_Lc2PiKP", nBin, mPiKLow, mPiKUp, nBin, mKPLow, mKPUp};
     TH2D genbodLc2PiKPUnweighted{"GENBOD_Lc2PiKP_Unweighted", "GENBOD_Lc2PiKP_Unweighted", nBin, mPiKLow, mPiKUp, nBin, mKPLow, mKPUp};
     executor.Run(nEvent, [&](auto) { FillDalitzPlot(genbodLc2PiKP, mLc, genbodLc2PiKPDalitzPlot, genbodLc2PiKPUnweighted); });
@@ -84,6 +178,8 @@ auto TestPhaseSpaceGenerator::Main(int argc, char* argv[]) const -> int {
     WritePlot(genbodLc2PiKPDalitzPlot, genbodLc2PiKPUnweighted);
 
     Mustard::RAMBO<1, 3> ramboLc2PiKP({211, -321, 2212}, {mPi, mK, mP});
+    CheckWeightUpperBound(ramboLc2PiKP, mLc);
+    CheckAcceptanceRejectionGenerator(ramboLc2PiKP, mLc);
     TH2D ramboLc2PiKPDalitzPlot{"RAMBO_Lc2PiKP", "RAMBO_Lc2PiKP", nBin, mPiKLow, mPiKUp, nBin, mKPLow, mKPUp};
     TH2D ramboLc2PiKPUnweighted{"RAMBO_Lc2PiKP_Unweighted", "RAMBO_Lc2PiKP_Unweighted", nBin, mPiKLow, mPiKUp, nBin, mKPLow, mKPUp};
     executor.Run(nEvent, [&](auto) { FillDalitzPlot(ramboLc2PiKP, mLc, ramboLc2PiKPDalitzPlot, ramboLc2PiKPUnweighted); });
@@ -92,6 +188,7 @@ auto TestPhaseSpaceGenerator::Main(int argc, char* argv[]) const -> int {
 
     using namespace Mustard::PhysicalConstant;
     Mustard::GENBOD<1, 3> genbodMu2ENN({-11, -14, 12}, {electron_mass_c2, 0, 0});
+    CheckWeightUpperBound(genbodMu2ENN, muon_mass_c2);
     TH2D genbodMu2ENNDalitzPlot{"GENBOD_Mu2ENN", "GENBOD_Mu2ENN", nBin, 0, muc::pow(muon_mass_c2, 2), nBin, 0, muc::pow(muon_mass_c2, 2)};
     TH2D genbodMu2ENNUnweighted{"GENBOD_Mu2ENN_Unweighted", "GENBOD_Mu2ENN_Unweighted", nBin, 0, muc::pow(muon_mass_c2, 2), nBin, 0, muc::pow(muon_mass_c2, 2)};
     executor.Run(nEvent, [&](auto) { FillDalitzPlot(genbodMu2ENN, muon_mass_c2, genbodMu2ENNDalitzPlot, genbodMu2ENNUnweighted); });
@@ -99,11 +196,17 @@ auto TestPhaseSpaceGenerator::Main(int argc, char* argv[]) const -> int {
     WritePlot(genbodMu2ENNDalitzPlot, genbodMu2ENNUnweighted);
 
     Mustard::RAMBO<1, 3> ramboMu2ENN({-11, -14, 12}, {electron_mass_c2, 0, 0});
+    CheckWeightUpperBound(ramboMu2ENN, muon_mass_c2);
     TH2D ramboMu2ENNDalitzPlot{"RAMBO_Mu2ENN", "RAMBO_Mu2ENN", nBin, 0, muc::pow(muon_mass_c2, 2), nBin, 0, muc::pow(muon_mass_c2, 2)};
     TH2D ramboMu2ENNUnweighted{"RAMBO_Mu2ENN_Unweighted", "RAMBO_Mu2ENN_Unweighted", nBin, 0, muc::pow(muon_mass_c2, 2), nBin, 0, muc::pow(muon_mass_c2, 2)};
     executor.Run(nEvent, [&](auto) { FillDalitzPlot(ramboMu2ENN, muon_mass_c2, ramboMu2ENNDalitzPlot, ramboMu2ENNUnweighted); });
     executor.PrintExecutionSummary();
     WritePlot(ramboMu2ENNDalitzPlot, ramboMu2ENNUnweighted);
+
+    Mustard::GENBOD<1, 4> genbodLc2PiKPPi({211, -321, 2212, 211}, {mPi, mK, mP, mPi});
+    Mustard::RAMBO<1, 4> ramboLc2PiKPPi({211, -321, 2212, 211}, {mPi, mK, mP, mPi});
+    CheckWeightUpperBound(genbodLc2PiKPPi, mLc);
+    CheckWeightUpperBound(ramboLc2PiKPPi, mLc);
 
     return EXIT_SUCCESS;
 }

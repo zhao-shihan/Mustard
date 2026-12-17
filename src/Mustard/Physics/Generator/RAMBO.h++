@@ -33,6 +33,7 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <functional>
 #include <limits>
 #include <utility>
 
@@ -84,8 +85,27 @@ public:
     // Avoid hiding other operator() overloads from base class
     using VersatileEventGenerator<M, N, 4 * N>::operator();
 
+    /// @brief Get an upper bound on the event weight for a given c.m. energy
+    /// @param cmE Total c.m. energy
+    /// @return Upper bound on the event weight
+    /// @note The bound is exact when at most two final-state particles are massive.
+    /// For three or more massive particles, energy fractions are bounded above and
+    /// the mass-effect factor is bounded by its product of maximum velocities.
+    /// The result is cached and reused while cmE and each final-state mass are
+    /// close (muc::isclose) to their cached values.
+    auto WeightUpperBound(double cmE) const -> double;
+    /// @brief Get an upper bound on the event weight for given initial-state momenta
+    /// @param pI Initial-state 4-momenta
+    /// @return Upper bound on the event weight
+    auto WeightUpperBound(const InitialStateMomenta& pI) const -> double;
+
 private:
     std::array<double, N> fWeightFactor;
+    mutable struct {
+        double value;
+        double cmE; // = 0 means uninitialized
+        std::array<double, N> mass;
+    } fWeightUpperBound;
 };
 
 } // namespace Mustard::inline Physics::inline Generator

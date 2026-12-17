@@ -22,7 +22,8 @@ template<int M, int N>
     requires(N >= 2)
 RAMBO<M, N>::RAMBO(const std::array<int, N>& pdgID, const std::array<double, N>& mass) :
     VersatileEventGenerator<M, N, 4 * N>{pdgID, mass},
-    fWeightFactor{} {
+    fWeightFactor{},
+    fWeightUpperBound{} {
     // initialization step: factorials for the phase space weight
     constexpr auto po2log{0.45158270528945486}; // log(twopi / 4.);
     fWeightFactor[1] = po2log;
@@ -186,6 +187,60 @@ auto RAMBO<M, N>::operator()(const RandomState& u, InitialStateMomenta pI) -> Ev
     wt = wt + wtm;
 
     return Result();
+}
+
+template<int M, int N>
+    requires(N >= 2)
+auto RAMBO<M, N>::WeightUpperBound(double cmE) const -> double {
+    this->CheckCMEnergy(cmE);
+    if (fWeightUpperBound.cmE > 0 and muc::isclose(cmE, fWeightUpperBound.cmE) and
+        muc::ranges::transform_reduce(
+            this->fMass, fWeightUpperBound.mass.cbegin(), true, std::logical_and<>{},
+            [](double a, double b) { return muc::isclose(a, b); })) {
+        return fWeightUpperBound.value;
+    }
+
+    // Work in log space to avoid intermediate overflow/underflow of products.
+    const auto logMasslessWeight{(2 * N - 4) * std::log(cmE) + fWeightFactor[N - 1]};
+    std::array<double, N> mu{};
+    int nMassive{};
+    for (int i{}; i < N; ++i) {
+        if (this->fMass[i] != 0) {
+            mu[nMassive++] = this->fMass[i] / cmE;
+        }
+    }
+    const auto sumMu{this->fSumMass / cmE};
+    double logWeight;
+    if (nMassive == 0) {
+        logWeight = logMasslessWeight;
+    } else if (nMassive == 1) {
+        const auto oneMassFactor{1 - muc::pow(mu[0], 2)};
+        logWeight = logMasslessWeight + (2 * N - 3) * std::log(oneMassFactor);
+    } else if (nMassive == 2) {
+        const auto twoBodyFactor{(1 - muc::pow(mu[0] + mu[1], 2)) * (1 - muc::pow(mu[0] - mu[1], 2))};
+        logWeight = logMasslessWeight + (N - 1.5) * std::log(twoBodyFactor);
+    } else {
+        const auto xMax{std::sqrt(1 - sumMu * sumMu)};
+        auto logMassEffect{(2 * N - 5) * std::log(xMax)};
+        for (int i{}; i < nMassive; ++i) {
+            const auto yMax{std::min(0.5 * (1 + muc::pow(mu[i], 2)), 1 - sumMu + mu[i])};
+            const auto betaSq{std::max(0., 1 - muc::pow(mu[i] / yMax, 2))};
+            logMassEffect += 0.5 * std::log(betaSq);
+        }
+        logWeight = logMasslessWeight + logMassEffect;
+    }
+    constexpr auto safetyFactor{1 + muc::default_rel_tol<double>};
+    const auto weightUpperBound{std::exp(logWeight) * safetyFactor};
+    fWeightUpperBound.value = weightUpperBound;
+    fWeightUpperBound.cmE = cmE;
+    fWeightUpperBound.mass = this->fMass;
+    return weightUpperBound;
+}
+
+template<int M, int N>
+    requires(N >= 2)
+auto RAMBO<M, N>::WeightUpperBound(const InitialStateMomenta& pI) const -> double {
+    return WeightUpperBound(this->CalculateCMEnergy(pI));
 }
 
 } // namespace Mustard::inline Physics::inline Generator

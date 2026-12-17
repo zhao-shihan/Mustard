@@ -923,10 +923,12 @@ auto UnpackToLeafNodeForImporting(const YAML::Node& node,
 
 ### Auto Return Types
 - **Always use `auto` with trailing return type**
-- Use `[[nodiscard]]`, `[[noreturn]]` attributes where appropriate
+- Use `[[noreturn]]` where appropriate
+- Do not use `[[nodiscard]]` by default. Add it only when discarding the return value would clearly be an API misuse (for example, a value-returning `Pop`)
 
 ```cpp
-[[nodiscard]] auto GetPrimaryVertex() const -> const Vertex&;
+[[nodiscard]] auto Pop() -> T;
+auto GetPrimaryVertex() const -> const Vertex&;
 auto EmitYAMLImpl(const YAML::Node& node, YAML::Emitter& emitter, bool inFlow = false) -> void;
 ```
 
@@ -1463,7 +1465,7 @@ public:
 
 ### Modern C++ Features
 - [ ] Use C++20 concepts extensively for template constraints
-- [ ] Use `[[nodiscard]]`, `[[noreturn]]` attributes where appropriate
+- [ ] Use `[[noreturn]]` where appropriate; use `[[nodiscard]]` only when discarding the return value would clearly be an API misuse (for example, a value-returning `Pop`)
 - [ ] Use `auto&&` in range-based for loops for universal references
 - [ ] Use `std::as_const()` for read-only range-based for loops
 - [ ] Use structured bindings with placeholder names for unused variables
