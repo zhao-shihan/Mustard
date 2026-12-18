@@ -98,6 +98,8 @@ This guide focuses on aspects that `.clang-format` doesn't or cannot handle, inc
     - [Constexpr Functions](#constexpr-functions)
     - [Constexpr Variables](#constexpr-variables)
   - [Miscellaneous Conventions](#miscellaneous-conventions)
+    - [Free Functions](#free-functions)
+    - [Logging and Errors](#logging-and-errors)
     - [Lambda Expressions](#lambda-expressions)
     - [Literals](#literals)
     - [String Formatting](#string-formatting)
@@ -330,8 +332,10 @@ concept SubTuple = TupleLike<T> and SubModel<typename T::Model, M>;
   - Special plural forms like `Momenta` is allowed
   - `s` or `es` in template parameter means a template parameter pack
 - Never use underscore `_`, excepts for placeholders in structural bindings e.g. `_1`, `_2`
+- Use plain, precise wording in new code, comments, messages, and documentation: name Geant4 defaults `Geant4` or `G4` (not `stock`), and write `check` or `verify` for validation (not `audit` as a generic label)
 
 ### Constants and Variables
+- Avoid namespace-scope variables and constants, including anonymous-namespace/internal-linkage ones. Unity build makes them shared across translation units; prefer function-local `constexpr`, a local lambda, or a private `static constexpr` class member. Use a global only when no local/class form is possible, and document why.
 - **Local constants or variables**: `camelCase`: e.g. `eventCount`, `detectorName`
 - **Non-static Member constants or variables**: Prefix with `f` + `PascalCase`: e.g. `fEventCount`, `fDetectorName`
 - **Static member constants or variables**: Prefix with `fg` + `PascalCase`: e.g. `fgInstanceSet`
@@ -511,13 +515,17 @@ class Class1 {
 
 ### General Rules
 - Declare all member functions before any member variables
+- Put a `private:` or `protected:` line between the member-function group and the member-data group even when both groups have the same access; the access label marks the data boundary rather than changing access
+- A simple public data-only struct uses camelCase data members without the `f` prefix; the `f`/`fg` prefix is for non-public class members and static class members
+- A bit-mask `enum struct` uses an underlying type of at least `std::uint16_t`; convert through `muc::to_underlying()` instead of repeating the underlying type
+- Use American English in identifiers, comments, messages and documentation
 - Declare all member variables before any member constants
 - Declare all member constants and variables in the `protected` or `private` section at the end of the class
 - Group related functions together
 - Group related constants or variables together
-- Order constants or variables by logical relationship, not by type
+- Order members by logical relationship, not by type
 - Consider cache locality for frequently accessed members variables
-- Use `final` when a class should not be further derived
+- Do not overuse `final`: mark a class `final` only when a framework requires it (e.g., CRTP) or when preventing derivation is a deliberate design requirement
 
 ### Typical Declaration Order
 1. Type aliases and nested types
@@ -534,7 +542,7 @@ class Class1 {
 ### Member Function Definitions
 - Define a member function inside the class body only if its definition is a single line, e.g. a simple getter or setter
 - Define any longer member function in the corresponding `.inl` (for templates) or `.c++` (otherwise) file, unless the class is local or there is another special reason
-- Define member functions in the same order as they are declared in the class, and let that order follow the declaration order described above
+- **Define member functions in the same order as they are declared in the class**, in both `.c++` and `.inl` files; keep the declaration order logical so the class and its implementation read consistently
 
 ### Example Class Structure
 ```cpp
@@ -593,9 +601,9 @@ class Geant4Env : virtual public MPIMonteCarloEnv,
 - Use `std::as_const()` for read-only range-based for loops
 
 ### Auto Keyword
-- **Use `auto` extensively for type deduction to improve maintainability**
-- Use `auto` for complex template types and iterators
-- Use explicit types when clarity is essential (e.g., numeric literals that need specific types)
+- **Use `auto` for type deduction when the initializer determines the type**
+- Use `auto` for iterators and complex template types when the initializer determines the type
+- Use explicit types when clarity is essential (e.g., numeric literals that need specific types), and whenever the type is already known: write `T var{...}`, not `auto var{T{...}}` (see [Local Variable Initialization](#local-variable-initialization))
 
 ### Reference Qualifiers
 - Use `const T&` or `T&` to "alias" a constant or variable 
@@ -728,7 +736,7 @@ auto Name() const -> const auto& { return fName; }
 ### Virtual Functions and Override
 - **Always use `override` keyword for overridden virtual functions**
 - **Mark destructors `virtual` in base classes if its derived classes might be polymorphically destructed**
-- Mark `final` when a function should never be further overridden
+- Do not overuse `final`: mark a function `final` only when preventing further overriding is a deliberate design requirement
 - To avoid redundancy, a virtual function is exclusively marked by one of `virtual`, `override`, or `final`.
 
 ## Enumeration
@@ -837,13 +845,17 @@ Example::Example(int val, std::vector<int> vec, std::string str = {}) :
 ### Local Variable Initialization
 - Use brace initialization for local variables as well
 - Use `auto` with brace initialization when the initializer determines the type
+- **Write the explicit type when the type is already known**: prefer `T var{...}` over `auto var{T{...}}`; never repeat the type inside the initializer
 - For zero-initialization, write the type explicitly: use `T var{}`, not `auto var{T{}}` or `auto var{0.}`. Empty braces carry no type for `auto`, and an explicit type makes the zero value and its type clear
-- This rule is about zero-initialization; using `auto` with a non-zero literal whose type is obvious (e.g., `auto k{2}`) remains acceptable
+- Using `auto` with a non-zero literal whose type is obvious (e.g., `auto k{2}`) remains acceptable
 
 ```cpp
 double sum{};          // √ Zero-initialized double
 auto sum{0.};          // × Prefer double sum{}
 auto sum{double{}};    // × Redundant; prefer double sum{}
+
+std::unique_ptr<G4DecayTable> replacement{...};        // √ Explicit type, no repeated T{...}
+auto replacement{std::unique_ptr<G4DecayTable>{...}};  // × Prefer the line above
 ```
 
 ```cpp
@@ -865,6 +877,7 @@ auto RAMBO<M, N>::RAMBO(const std::array<int, N>& pdgID, const std::array<double
 
 ### Casting Rules
 - Use `static_cast` instead of `dynamic_cast` for conversions where the target type is guaranteed at compile time
+- Do not use `static_cast<std::size_t>` merely to compare with or index a container size; use `ssize` (see [Range-based For Loops and Structured Bindings](#range-based-for-loops-and-structured-bindings))
 - Use `dynamic_cast` only for runtime type identification (RTTI) with check
 - Avoid `const_cast` unless really necessary
 - Avoid `reinterpret_cast`, consider `std::bit_cast` instead
@@ -936,7 +949,12 @@ auto EmitYAMLImpl(const YAML::Node& node, YAML::Emitter& emitter, bool inFlow = 
 - Use `auto&&` in range-based for loops for universal references
 - Use `std::as_const()` for read-only range-based for loops
 - Use placeholder names `_1`, `_2`, `_3`, etc. for unused bindings
+- For container sizes and indexed loops, use `ssize` (or `std::ssize` when ADL is not available) instead of `static_cast<std::size_t>` or `.size()`; prefer `int` or `gsl::index` counters unless `std::size_t` has a clear reason
 ```cpp
+for (int i{}; i < ssize(hitData); ++i) {
+    /* ... */
+}
+
 for (auto&& [modID, splitHit] : std::as_const(fSplitHit)) {
     /* ... */
 }
@@ -1206,12 +1224,13 @@ if (not opened) {
     Mustard::Throw<std::runtime_error>(fmt::format("Cannot open file '{}' with mode '{}'.", outputPath, mode));
 }
 
-if (std::ranges::size(sample) > std::ranges::size(weight)) {
+if (ssize(sample) > ssize(weight)) {
     Throw<std::invalid_argument>("Size of sample > size of weight.");
 }
 ```
 
 - Error, warning, and exception messages must be complete sentences ending with a period (`.`)
+- When using `Geant4X::Exception`, `MasterException`, or `(Master)PrintWarning`, do not repeat the source or class name in the message; those helpers report the source location automatically (see [Logging and Errors](#logging-and-errors)). The same applies to `Throw`, which also reports the source location
 
 ### Assertions
 - Use GSL `Expects(...)` for precondition and `Ensures(...)` for postcondition
@@ -1257,6 +1276,25 @@ const auto alpha{1 / 137.035999084};
 ```
 
 ## Miscellaneous Conventions
+
+### Free Functions
+- Avoid namespace-scope free functions in implementation files. Unity build combines translation units, so an otherwise file-local helper is not isolated; prefer a local lambda, a private static member function, or a named helper in an appropriate namespace.
+- An anonymous namespace is not a unity-build isolation boundary either. Do not put production constants, helper functions, or objects in an anonymous namespace; use private static class members or local lambdas. Test-only helpers may use one.
+- Test-only helpers go in an anonymous namespace or a test class's private static members.
+- Use a free function only when none of those fits.
+
+### Logging and Errors
+- Code that is a Geant4 extension (process, channel, physics list, geometry, ...) uses `Geant4X::Exception<G4ExceptionSeverity>` for its error paths; use `Exception<JustWarning>`/`MasterException<JustWarning>` for warnings that must go through `G4Exception`.
+- Use `MasterException<TYPE>` when the report/abort is intended to appear on all processes (master abort propagates to all processes); never hide a condition that every rank must handle.
+- Non-Geant4 Mustard code uses ordinary `(Master)PrintInfo/Warning/Error` and `Throw`; do not force `G4Exception` into ordinary utility/test code.
+- Do not repeat the source or class name in messages passed to `Geant4X::Exception`, `MasterException`, or `(Master)PrintWarning`; these helpers report the source location automatically. State the problem and the offending value instead.
+
+```cpp
+// × Redundant: the helper already reports the source location and function/class
+Geant4X::Exception<FatalException>("HadronDecayInstaller: Unknown decay channel 'pi0'.");
+// √
+Geant4X::Exception<FatalException>("Unknown decay channel 'pi0'.");
+```
 
 ### Lambda Expressions
 - Write "one-time" functions as Lambda expressions instead of independent functions
@@ -1305,11 +1343,17 @@ using namespace std::string_literals;
 
 ### String Formatting
 - Use `fmt::format` for string formatting (not `std::format` or iostreams for formatting)
+- `G4String` can be direct-initialized from `std::string_view`; when that direct construction is valid, write `G4String{view}` instead of `G4String{std::string{view}}` and avoid the redundant intermediate `std::string`
 
 ```cpp
 fmt::format("Cannot open file '{}' with mode '{}'", outputPath, mode)
 fmt::format("Entries of provided RDF event info ({}) is inconsistent with the dataset ({})",
             nEntry, nEntryRDF)
+```
+
+```cpp
+G4String name{view};               // √ Direct construction from std::string_view
+G4String name{std::string{view}};  // × Redundant intermediate std::string
 ```
 
 ## Macros
@@ -1414,18 +1458,23 @@ public:
 - [ ] Template parameter packs use plural forms (`Ts` or `ADescriptions`)
 - [ ] No plural forms with `s`/`es` suffixes (except template packs)
 - [ ] Never use underscores except for structural binding placeholders
+- [ ] Name Geant4 defaults `Geant4`/`G4` and write `check`/`verify` for validation; avoid `stock` and `audit` as generic labels
 
 ### Class Design
 - [ ] Place single base class on same line, multiple base classes on successive lines
 - [ ] Follow typical declaration order: types → constructors → destructor → functions → variables
 - [ ] Define only single-line member functions in the class body; put longer ones in the `.inl`/`.c++` file
-- [ ] Define member functions in the same order as they are declared
+- [ ] Define member functions in the same order as they are declared, in both `.c++` and `.inl` files; keep member ordering logical
 - [ ] Declare member functions before member variables
 - [ ] Group related functions and variables together
 - [ ] Order members by logical relationship, not type
 - [ ] Declare type aliases at top of public section
+- [ ] Separate the member-function group and the member-data group with a `private:`/`protected:` line, even when both are private/protected
+- [ ] Use camelCase data members without `f` for public data-only aggregate structs
+- [ ] Use an underlying type of at least `std::uint16_t` for bit-mask `enum struct` types
+- [ ] Use American English in identifiers, comments, messages and documentation
 - [ ] Mark non-modifying member functions as `const`
-- [ ] Use `final` when classes shouldn't be further derived
+- [ ] Use `final` only when required by a framework (e.g., CRTP) or when preventing derivation is a deliberate design requirement; do not overuse it
 - [ ] Use `virtual` destructors in base classes when needed
 - [ ] Always use `override` for overridden virtual functions
 
@@ -1440,6 +1489,7 @@ public:
 - [ ] Initialize members in declaration order
 - [ ] Use `std::move()` for movable parameters in initialization
 - [ ] Use brace initialization for local variables
+- [ ] Write the explicit type (`T var{...}`), not `auto var{T{...}}`, when the type is already known
 - [ ] Use in-class initializers only for `constexpr` members
 - [ ] Prefer delegating constructors over code duplication
 
@@ -1450,7 +1500,7 @@ public:
 - [ ] Use `auto` without explicit type for simple getters
 - [ ] Use `T` for light parameters, `const T&` for heavy read-only parameters
 - [ ] Use `T&` for in-place modification, `T&&` for ownership transfer
-- [ ] Use `auto` extensively for type deduction
+- [ ] Use `auto` for type deduction when the initializer determines the type; write the explicit type when it is already known
 - [ ] Properly order function specifiers: attributes → static → constexpr → virtual
 - [ ] Properly order trailing keywords: const → noexcept → override → final
 - [ ] Use `main(int argc, char* argv[]) -> int` signature
@@ -1462,6 +1512,7 @@ public:
 - [ ] Use `dynamic_cast` only for runtime type identification (RTTI) with check
 - [ ] Avoid `const_cast` unless really necessary
 - [ ] Avoid `reinterpret_cast`, consider `std::bit_cast` instead
+- [ ] Construct `G4String` directly from `std::string_view` where valid, without an intermediate `std::string`
 
 ### Modern C++ Features
 - [ ] Use C++20 concepts extensively for template constraints
@@ -1469,6 +1520,7 @@ public:
 - [ ] Use `auto&&` in range-based for loops for universal references
 - [ ] Use `std::as_const()` for read-only range-based for loops
 - [ ] Use structured bindings with placeholder names for unused variables
+- [ ] Use `ssize` (or `std::ssize` when ADL is unavailable) for container sizes and indexed loops, with `int` or `gsl::index` counters unless `std::size_t` is clearly needed
 - [ ] Use smart pointers for ownership management
 - [ ] Use `gsl::not_null` for non-nullable pointers
 - [ ] Prefer references over pointers when ownership isn't transferred
@@ -1494,6 +1546,7 @@ public:
 - [ ] Never use `using namespace` in header files
 - [ ] Limit `using` declarations to implementation files
 - [ ] Use anonymous namespaces only for internal linkage
+- [ ] Do not use anonymous namespaces as unity-build isolation boundaries for production helpers/constants
 - [ ] Place `namespace impl` outside anonymous namespaces
 
 ### Documentation and Comments
@@ -1508,6 +1561,8 @@ public:
 - [ ] Use standard library exceptions appropriately (`runtime_error`, `invalid_argument`)
 - [ ] Use GSL `Expects()` for preconditions and `Ensures()` for postconditions
 - [ ] Minimize use of `assert`
+- [ ] Use `Geant4X::Exception`/`MasterException<G4ExceptionSeverity>` for Geant4-extension error paths, and `(Master)PrintInfo/Warning/Error`/`Throw` outside Geant4 extensions
+- [ ] Do not repeat the source or class name in `Geant4X::Exception`, `MasterException`, or `(Master)PrintWarning` messages; those helpers report the source location automatically
 
 ### Best Practices
 - [ ] Follow principle of least surprise
@@ -1517,6 +1572,8 @@ public:
 - [ ] Use `const` for all unmodified local variables
 - [ ] Use `const T&` for read-only heavy parameters
 - [ ] Write "one-time" functions as lambdas instead of independent functions
+- [ ] Avoid namespace-scope free functions in implementation files; prefer local lambdas, private static members, or named namespace helpers (unity build)
+- [ ] Avoid namespace-scope variables/constants, including anonymous/internal-linkage ones; prefer local/private static forms (unity build)
 - [ ] Minimize macro usage, prefer constexpr alternatives
 - [ ] Use proper forward declarations
 - [ ] Place friend declarations at top of class definition

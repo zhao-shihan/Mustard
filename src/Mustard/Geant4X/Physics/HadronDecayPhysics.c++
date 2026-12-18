@@ -16,18 +16,15 @@
 // You should have received a copy of the GNU General Public License along with
 // Mustard. If not, see <https://www.gnu.org/licenses/>.
 
+#include "Mustard/Geant4X/Physics/HadronDecayPhysics.h++"
+
 namespace Mustard::Geant4X::inline Physics {
 
-template<typename AChannelData, std::size_t N>
-auto PDGHadronDecayPhysics::CountModelChannels(const AChannelData (&channels)[N]) -> int {
-    using ModelFlag = decltype(channels[0].modelFlag);
-    int count{};
-    for (auto&& channel : channels) {
-        if (channel.modelFlag != ModelFlag::None) {
-            ++count;
-        }
-    }
-    return count;
+HadronDecayPhysics::HadronDecayPhysics(int verbose) :
+    G4VPhysicsConstructor{"HadronDecayPhysics"},
+    fInstaller{},
+    fMessengerRegister{this} {
+    verboseLevel = verbose;
 }
 
 } // namespace Mustard::Geant4X::inline Physics

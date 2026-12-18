@@ -28,28 +28,28 @@ class G4UIdirectory;
 
 namespace Mustard::Geant4X::inline Physics {
 
-class PDGHadronDecayPhysics;
+class HadronDecayPhysics;
 
-/// @brief Messenger of the PDG hadron decay physics constructor.
-class PDGHadronDecayMessenger final : public SingletonMessenger<PDGHadronDecayMessenger,
-                                                                PDGHadronDecayPhysics> {
+/// @brief UI messenger for the unified hadron decay tables.
+///
+/// Commands: `/Mustard/Physics/HadronDecay/{Enable,Status,Dump,Version}`.
+class HadronDecayMessenger final : public SingletonMessenger<HadronDecayMessenger,
+                                                             HadronDecayPhysics> {
     friend Mustard::Env::SingletonFactory;
 
 private:
-    PDGHadronDecayMessenger();
-    ~PDGHadronDecayMessenger();
+    HadronDecayMessenger();
+    ~HadronDecayMessenger();
 
 public:
     auto SetNewValue(G4UIcommand* command, G4String value) -> void override;
 
 private:
     std::unique_ptr<G4UIdirectory> fDirectory;
-    std::unique_ptr<G4UIcmdWithABool> fLightEnable;
-    std::unique_ptr<G4UIcmdWithoutParameter> fLightStatus;
-    std::unique_ptr<G4UIcmdWithoutParameter> fLightDump;
-    std::unique_ptr<G4UIcmdWithABool> fHeavyEnable;
-    std::unique_ptr<G4UIcmdWithoutParameter> fHeavyStatus;
-    std::unique_ptr<G4UIcmdWithoutParameter> fHeavyDump;
+    std::unique_ptr<G4UIcmdWithABool> fEnable;
+    std::unique_ptr<G4UIcmdWithoutParameter> fStatus;
+    std::unique_ptr<G4UIcmdWithoutParameter> fDump;
+    std::unique_ptr<G4UIcmdWithoutParameter> fVersion;
 };
 
 } // namespace Mustard::Geant4X::inline Physics

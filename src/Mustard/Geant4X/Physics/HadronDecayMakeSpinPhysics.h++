@@ -23,25 +23,29 @@
 #include <array>
 #include <string_view>
 
+class G4ParticleDefinition;
+
 namespace Mustard::Geant4X::inline Physics {
 
-/// @brief Physics constructor installing `MesonDecayMakeSpin`.
-/// The process is installed for the charged pions, kaons and D, Ds, B and Bc
-/// mesons, which have a two-body muon-neutrino channel. It replaces their
-/// `Decay` process (for pions, the spin-decay process of `G4SpinDecayPhysics`),
-/// so each of them keeps exactly one decay process, and leaves every other
-/// particle untouched. Register it after the physics that creates the meson
-/// definitions and their decay tables.
-class MesonDecayMakeSpinPhysics final : public G4VPhysicsConstructor {
+/// @brief Physics constructor installing HadronDecayMakeSpin on hadrons whose
+/// decays can make muon spin. It replaces the existing Decay process of the
+/// charged pions, kaons and D, Ds, B and Bc mesons and leaves every other
+/// particle untouched. Register it after HadronDecayPhysics.
+class HadronDecayMakeSpinPhysics : public G4VPhysicsConstructor {
 public:
-    explicit MesonDecayMakeSpinPhysics(int verbose);
+    explicit HadronDecayMakeSpinPhysics(int verbose);
 
-    /// @brief Nothing to do: the meson definitions are created by the reference-list decay physics.
+    /// @brief Nothing to do; the reference list creates the particle definitions.
     auto ConstructParticle() -> void override {}
     auto ConstructProcess() -> void override;
 
+    /// @brief Returns the hadrons whose decays can make muon spin.
+    static auto MakeMuonSpinHadron() -> const std::array<std::string_view, 12>& { return fgMakeMuonSpinHadronList; }
+    /// @brief Returns whether @p particle is in MakeMuonSpinHadron().
+    static auto HadronCanMakeMuonSpin(const G4ParticleDefinition& particle) -> bool;
+
 private:
-    constexpr static std::array<std::string_view, 12> fgMesonList{
+    static constexpr std::array<std::string_view, 12> fgMakeMuonSpinHadronList{
         "pi+", "pi-", "kaon+", "kaon-", "D+", "D-", "Ds+", "Ds-", "B+", "B-", "Bc+", "Bc-"};
 };
 

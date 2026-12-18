@@ -30,6 +30,8 @@
 #include "Mustard/Testing/TestFieldTypeName/TestFieldTypeName.h++"
 #include "Mustard/Testing/TestFile/TestFile.h++"
 #include "Mustard/Testing/TestGaussian/TestGaussian.h++"
+#include "Mustard/Testing/TestHadronDecay/TestHadronDecay.h++"
+#include "Mustard/Testing/TestHadronDecayQGSP/TestHadronDecayQGSP.h++"
 #include "Mustard/Testing/TestHelixAxisPOCA/TestHelixAxisPOCA.h++"
 #include "Mustard/Testing/TestHelixLinePOCA/TestHelixLinePOCA.h++"
 #include "Mustard/Testing/TestHelixPointPOCA/TestHelixPointPOCA.h++"
@@ -126,6 +128,8 @@ auto main(int argc, char* argv[]) -> int {
     launcher.AddSubprogram<TestFieldTypeName>();
     launcher.AddSubprogram<TestFile>();
     launcher.AddSubprogram<TestGaussian>();
+    launcher.AddSubprogram<TestHadronDecay>();
+    launcher.AddSubprogram<TestHadronDecayQGSP>();
     launcher.AddSubprogram<TestHelixAxisPOCA>();
     launcher.AddSubprogram<TestHelixLinePOCA>();
     launcher.AddSubprogram<TestHelixPointPOCA>();

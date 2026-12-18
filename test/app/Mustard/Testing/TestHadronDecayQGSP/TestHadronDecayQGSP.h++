@@ -18,22 +18,13 @@
 
 #pragma once
 
-#include "G4Decay.hh"
+#include "Mustard/Testing/TestHadronDecay/TestHadronDecay.h++"
 
-namespace Mustard::Geant4X::inline Decay {
+namespace Mustard::Testing {
 
-/// @brief Decay-with-spin process for mesons with a two-body muon-neutrino channel.
-/// The two-body P -> mu nu channel polarizes the muon as in
-/// G4PionDecayMakeSpin::DaughterPolarization; decays with more than two daughters
-/// use a random muon polarization. It keeps the Geant4 `DECAY_PionMakeSpin` process
-/// subtype of the pion process it replaces. The process is particle-agnostic and is
-/// installed by MesonDecayMakeSpinPhysics.
-class MesonDecayMakeSpin final : public G4Decay {
+class TestHadronDecayQGSP : public TestHadronDecay {
 public:
-    MesonDecayMakeSpin();
-
-protected:
-    auto DaughterPolarization(const G4Track& track, G4DecayProducts* products) -> void override;
+    TestHadronDecayQGSP();
 };
 
-} // namespace Mustard::Geant4X::inline Decay
+} // namespace Mustard::Testing
