@@ -82,6 +82,8 @@ namespace Mustard::Testing {
 
 namespace {
 
+namespace TestHadronDecaySection {
+
 namespace HData = Mustard::Geant4X::HadronDecayData;
 using HData::ChannelClass;
 using HData::ChannelData;
@@ -511,6 +513,8 @@ auto DecayOnce(HadronDecayMakeSpin& process, G4ParticleDefinition* particle, dou
     return process.PostStepDoIt(track, step);
 }
 
+} // namespace TestHadronDecaySection
+
 } // namespace
 
 TestHadronDecay::TestHadronDecay() :
@@ -524,6 +528,8 @@ auto TestHadronDecay::Main(int argc, char* argv[]) const -> int {
     Mustard::CLI::BasicCLI<> cli;
     Mustard::Env::MPIEnv env{argc, argv, cli};
     const auto testName{Name()};
+
+    using namespace TestHadronDecaySection;
 
     G4HadronicParameters::Instance()->SetEnableBCParticles(true);
     G4RunManager runManager{};

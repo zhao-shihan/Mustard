@@ -1279,8 +1279,8 @@ const auto alpha{1 / 137.035999084};
 
 ### Free Functions
 - Avoid namespace-scope free functions in implementation files. Unity build combines translation units, so an otherwise file-local helper is not isolated; prefer a local lambda, a private static member function, or a named helper in an appropriate namespace.
-- An anonymous namespace is not a unity-build isolation boundary either. Do not put production constants, helper functions, or objects in an anonymous namespace; use private static class members or local lambdas. Test-only helpers may use one.
-- Test-only helpers go in an anonymous namespace or a test class's private static members.
+- An anonymous namespace is not a unity-build isolation boundary: do not put production constants, helper functions, or objects in one; use private static class members or local lambdas.
+- Test-only free functions and helper types go in a named namespace nested inside the anonymous namespace (for example `namespace { namespace TestFooSection { ... } }`), or in a test class's private static members. The named inner namespace keeps test helpers grouped and prevents collisions between anonymous namespaces merged by the unity build.
 - Use a free function only when none of those fits.
 
 ### Logging and Errors
@@ -1547,6 +1547,7 @@ public:
 - [ ] Limit `using` declarations to implementation files
 - [ ] Use anonymous namespaces only for internal linkage
 - [ ] Do not use anonymous namespaces as unity-build isolation boundaries for production helpers/constants
+- [ ] Place test-only helper free functions and types in a named namespace nested inside the anonymous namespace (or a test class's private static members)
 - [ ] Place `namespace impl` outside anonymous namespaces
 
 ### Documentation and Comments
