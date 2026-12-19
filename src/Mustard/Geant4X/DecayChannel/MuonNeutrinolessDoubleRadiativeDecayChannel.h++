@@ -18,17 +18,18 @@
 
 #pragma once
 
-#include "G4PhaseSpaceDecayChannel.hh"
-#include "G4String.hh"
+#include "Mustard/Geant4X/DecayChannel/PhaseSpaceDecayChannel.h++"
+
+#include <string_view>
 
 namespace Mustard::Geant4X::inline DecayChannel {
 
-class MuonNeutrinolessDoubleRadiativeDecayChannel : public G4PhaseSpaceDecayChannel {
+class MuonNeutrinolessDoubleRadiativeDecayChannel : public PhaseSpaceDecayChannel {
 public:
-    MuonNeutrinolessDoubleRadiativeDecayChannel(const G4String& parentName, double br, int verbose = 1);
+    MuonNeutrinolessDoubleRadiativeDecayChannel(std::string_view parentName, double br, int verbose = 1);
 
 private:
-    static auto DaughterLeptonName(const G4String& parentName) -> G4String;
+    static auto DaughterLeptonName(std::string_view parentName) -> std::string_view;
 };
 
 } // namespace Mustard::Geant4X::inline DecayChannel

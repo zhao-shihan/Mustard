@@ -874,6 +874,7 @@ auto RAMBO<M, N>::RAMBO(const std::array<int, N>& pdgID, const std::array<double
 
 ### General Rules
 - **Always prefer C++-style casts over C-style casts** for explicit intent.
+- Do not use Geant4 basic-type aliases (`G4double`, `G4bool`, `G4int`, `G4long`, `G4float`, etc.); use the corresponding built-in types (`double`, `bool`, `int`, `long`, `float`, etc.) directly, including in Geant4-derived classes and virtual overrides.
 
 ### Casting Rules
 - Use `static_cast` instead of `dynamic_cast` for conversions where the target type is guaranteed at compile time
@@ -1231,6 +1232,7 @@ if (ssize(sample) > ssize(weight)) {
 
 - Error, warning, and exception messages must be complete sentences ending with a period (`.`)
 - When using `Geant4X::Exception`, `MasterException`, or `(Master)PrintWarning`, do not repeat the source or class name in the message; those helpers report the source location automatically (see [Logging and Errors](#logging-and-errors)). The same applies to `Throw`, which also reports the source location
+- **Catch exceptions locally only when resolved there; otherwise do not catch:** Mustard is offline software, not an online service; an uncaught exception that terminates the run with an informative message is an acceptable and expected failure mode. The only allowed patterns are (1) catch the exception where the condition can be resolved locally (for example, recover with a meaningful fallback or convert it into an explicit handled outcome), or (2) do not catch it at all. Do not catch an exception merely to avoid an uncaught exception, to let execution continue without resolving the condition, or to pass it to a distant layer; if the catch site cannot resolve the problem, do not catch it.
 
 ### Assertions
 - Use GSL `Expects(...)` for precondition and `Ensures(...)` for postcondition
@@ -1513,6 +1515,7 @@ public:
 - [ ] Avoid `const_cast` unless really necessary
 - [ ] Avoid `reinterpret_cast`, consider `std::bit_cast` instead
 - [ ] Construct `G4String` directly from `std::string_view` where valid, without an intermediate `std::string`
+- [ ] Use built-in types instead of Geant4 basic-type aliases (`G4double`, `G4bool`, `G4int`, etc.), including in Geant4-derived classes and overrides
 
 ### Modern C++ Features
 - [ ] Use C++20 concepts extensively for template constraints
@@ -1564,6 +1567,7 @@ public:
 - [ ] Minimize use of `assert`
 - [ ] Use `Geant4X::Exception`/`MasterException<G4ExceptionSeverity>` for Geant4-extension error paths, and `(Master)PrintInfo/Warning/Error`/`Throw` outside Geant4 extensions
 - [ ] Do not repeat the source or class name in `Geant4X::Exception`, `MasterException`, or `(Master)PrintWarning` messages; those helpers report the source location automatically
+- [ ] Catch exceptions only where they are resolved locally; otherwise do not catch them (uncaught exceptions are acceptable)
 
 ### Best Practices
 - [ ] Follow principle of least surprise

@@ -30,9 +30,8 @@ auto AcceptanceRejectionGenerator<AGenerator>::operator()(muc::rng_ref rng, Init
         Throw<std::runtime_error>(fmt::format("Invalid weight upper bound for acceptance-rejection sampling: {}", weightUpperBound));
     }
     Random::Uniform<double> weightUniform{0, weightUpperBound};
-    constexpr auto maxAttempts{1'000'000};
     Event event{};
-    for (int attempt{}; attempt < maxAttempts; ++attempt) {
+    for (int attempt{}; attempt < fgMaxAttempts; ++attempt) {
         event = fGenerator(rng, pI);
         if (weightUniform(rng) < event.weight) {
             event.weight = 1;
@@ -40,7 +39,7 @@ auto AcceptanceRejectionGenerator<AGenerator>::operator()(muc::rng_ref rng, Init
         }
     }
     PrintWarning(fmt::format(
-        "No event accepted after {} trials; returning the last generated event as unweighted.", maxAttempts));
+        "No event accepted after {} trials; returning the last generated event as unweighted.", fgMaxAttempts));
     event.weight = 1;
     return event;
 }

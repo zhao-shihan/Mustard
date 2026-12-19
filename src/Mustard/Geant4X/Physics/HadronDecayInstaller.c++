@@ -17,6 +17,7 @@
 // Mustard. If not, see <https://www.gnu.org/licenses/>.
 
 #include "Mustard/Env/BasicEnv.h++"
+#include "Mustard/Geant4X/DecayChannel/PhaseSpaceDecayChannel.h++"
 #include "Mustard/Geant4X/Management/Exception.h++"
 #include "Mustard/Geant4X/Physics/HadronDecayData/FixG4HadronDecayTableData.h++"
 #include "Mustard/Geant4X/Physics/HadronDecayData/HadronDecayDataCommon.h++"
@@ -29,14 +30,12 @@
 #include "G4HadronicBuilder.hh"
 #include "G4HadronicParameters.hh"
 #include "G4KL3DecayChannel.hh"
-#include "G4MuonDecayChannel.hh"
 #include "G4NeutronBetaDecayChannel.hh"
 #include "G4ParticleDefinition.hh"
 #include "G4ParticleTable.hh"
 #include "G4PhaseSpaceDecayChannel.hh"
 #include "G4PionRadiativeDecayChannel.hh"
 #include "G4String.hh"
-#include "G4TauLeptonicDecayChannel.hh"
 #include "G4VDecayChannel.hh"
 #include "G4Version.hh"
 
@@ -50,6 +49,7 @@
 #include <cstddef>
 #include <iterator>
 #include <memory>
+#include <span>
 #include <string>
 #include <string_view>
 #include <unordered_set>
@@ -378,6 +378,7 @@ auto HadronDecayInstaller::BuildTable(const G4ParticleDefinition& parent, const 
             stateName, state.firstChannel, state.channelCount, ssize(channels)));
     }
 
+    static_assert(PhaseSpaceDecayChannel::MaxDaughters() == HadronDecayDataCommon::PhaseSpaceMaxDaughters());
     const auto phaseSpaceLimit{HadronDecayDataCommon::PhaseSpaceMaxDaughters()};
     const auto shortLivedLimit{HadronDecayDataCommon::ShortLivedDecayMaxDaughters()};
     const auto isShortLived{state.shortLived or shortLived};
@@ -449,25 +450,23 @@ auto HadronDecayInstaller::BuildTable(const G4ParticleDefinition& parent, const 
     for (int i{}; i < ssize(channels); ++i) {
         const auto& channelData{channels[i]};
         const auto n{channelData.daughterCount};
-        std::array<G4String, HadronDecayDataCommon::PhaseSpaceMaxDaughters()> daughterNames;
+        std::array<std::string_view, HadronDecayDataCommon::PhaseSpaceMaxDaughters()> daughterNames{};
         for (int j{}; j < n; ++j) {
-            daughterNames[j] = G4String{channelData.daughterName[j]};
+            daughterNames[j] = channelData.daughterName[j];
         }
         const auto temporaryBR{1.0 - static_cast<double>(i) / ssize(channels)};
         std::unique_ptr<G4VDecayChannel> channel;
         switch (channelData.channelClass) {
         case ChannelClass::PhaseSpace:
-            channel = std::make_unique<G4PhaseSpaceDecayChannel>(
-                parentName, temporaryBR, n,
-                daughterNames[0], daughterNames[1], daughterNames[2], daughterNames[3], daughterNames[4]);
+            channel = std::make_unique<PhaseSpaceDecayChannel>(parentName, temporaryBR, std::span{daughterNames}.first(n));
             break;
         case ChannelClass::KL3:
             channel = std::make_unique<G4KL3DecayChannel>(
-                parentName, temporaryBR, daughterNames[0], daughterNames[1], daughterNames[2]);
+                parentName, temporaryBR, G4String{daughterNames[0]}, G4String{daughterNames[1]}, G4String{daughterNames[2]});
             break;
         case ChannelClass::Dalitz:
             channel = std::make_unique<G4DalitzDecayChannel>(
-                parentName, temporaryBR, daughterNames[1], daughterNames[2]);
+                parentName, temporaryBR, G4String{daughterNames[1]}, G4String{daughterNames[2]});
             break;
         case ChannelClass::NeutronBeta:
             channel = std::make_unique<G4NeutronBetaDecayChannel>(parentName, temporaryBR);
@@ -501,14 +500,14 @@ auto HadronDecayInstaller::BuildTable(const G4ParticleDefinition& parent, const 
     return table.release();
 }
 
-auto HadronDecayInstaller::ClassAllowed(const G4VDecayChannel* channel) -> bool {
-    return dynamic_cast<const G4PhaseSpaceDecayChannel*>(channel) != nullptr or
-           dynamic_cast<const G4KL3DecayChannel*>(channel) != nullptr or
-           dynamic_cast<const G4DalitzDecayChannel*>(channel) != nullptr or
-           dynamic_cast<const G4NeutronBetaDecayChannel*>(channel) != nullptr or
-           dynamic_cast<const G4PionRadiativeDecayChannel*>(channel) != nullptr or
-           dynamic_cast<const G4MuonDecayChannel*>(channel) != nullptr or
-           dynamic_cast<const G4TauLeptonicDecayChannel*>(channel) != nullptr;
+auto HadronDecayInstaller::DecayChannelAllowed(const G4VDecayChannel& channel) -> bool {
+    // Untouched Geant4-default tables can still hold native G4 phase-space channels.
+    return dynamic_cast<const PhaseSpaceDecayChannel*>(&channel) != nullptr or
+           dynamic_cast<const G4PhaseSpaceDecayChannel*>(&channel) != nullptr or
+           dynamic_cast<const G4KL3DecayChannel*>(&channel) != nullptr or
+           dynamic_cast<const G4DalitzDecayChannel*>(&channel) != nullptr or
+           dynamic_cast<const G4NeutronBetaDecayChannel*>(&channel) != nullptr or
+           dynamic_cast<const G4PionRadiativeDecayChannel*>(&channel) != nullptr;
 }
 
 auto HadronDecayInstaller::CompileTimeG4Version() -> std::string {
@@ -532,7 +531,7 @@ auto HadronDecayInstaller::CheckLiveTable(const G4ParticleDefinition& particle, 
         if (particle.IsShortLived() and channel->GetNumberOfDaughters() > shortLivedLimit) {
             result.shortLivedLimitViolation = true;
         }
-        if (not ClassAllowed(channel)) {
+        if (not DecayChannelAllowed(*channel)) {
             result.unknownClass = true;
         }
         if (channel->GetBR() > 0 and channel->IsOKWithParentMass(nominalMass)) {

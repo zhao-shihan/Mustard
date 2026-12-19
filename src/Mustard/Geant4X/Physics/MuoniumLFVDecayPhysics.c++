@@ -17,10 +17,10 @@
 // Mustard. If not, see <https://www.gnu.org/licenses/>.
 
 #include "Mustard/Geant4X/DecayChannel/MuoniumNeutrinolessDoubleRadiativeDecayChannel.h++"
+#include "Mustard/Geant4X/DecayChannel/PhaseSpaceDecayChannel.h++"
 #include "Mustard/Geant4X/Physics/MuoniumLFVDecayPhysics.h++"
 
 #include "G4DecayTable.hh"
-#include "G4PhaseSpaceDecayChannel.hh"
 
 namespace Mustard::Geant4X::inline Physics {
 
@@ -35,8 +35,8 @@ MuoniumLFVDecayPhysics::MuoniumLFVDecayPhysics(int verbose) :
 auto MuoniumLFVDecayPhysics::InsertDecayChannel(const G4String& parentName, gsl::not_null<G4DecayTable*> decay) -> void {
     MuoniumNLODecayPhysics::InsertDecayChannel(parentName, decay);
     decay->Insert(new MuoniumNeutrinolessDoubleRadiativeDecayChannel{parentName, 1e-3, verboseLevel});
-    decay->Insert(new G4PhaseSpaceDecayChannel{parentName, 1e-4, 2, "gamma", "gamma"});
-    decay->Insert(new G4PhaseSpaceDecayChannel{parentName, 1e-5, 2, "e+", "e-"});
+    decay->Insert(new PhaseSpaceDecayChannel(parentName, 1e-4, {"gamma", "gamma"}));
+    decay->Insert(new PhaseSpaceDecayChannel(parentName, 1e-5, {"e+", "e-"}));
 }
 
 auto MuoniumLFVDecayPhysics::ResetMinorDecayBR() -> void {

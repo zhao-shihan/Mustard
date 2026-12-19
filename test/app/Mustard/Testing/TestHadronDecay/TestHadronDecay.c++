@@ -16,9 +16,10 @@
 // You should have received a copy of the GNU General Public License along with
 // Mustard. If not, see <https://www.gnu.org/licenses/>.
 
-#include "Mustard/CLI/BasicCLI.h++"
-#include "Mustard/Env/MPIEnv.h++"
+#include "Mustard/CLI/MonteCarloCLI.h++"
+#include "Mustard/Env/MPIMonteCarloEnv.h++"
 #include "Mustard/Geant4X/Decay/HadronDecayMakeSpin.h++"
+#include "Mustard/Geant4X/DecayChannel/PhaseSpaceDecayChannel.h++"
 #include "Mustard/Geant4X/Physics/HadronDecayData/FixG4HadronDecayTableData.h++"
 #include "Mustard/Geant4X/Physics/HadronDecayData/HadronDecayDataCommon.h++"
 #include "Mustard/Geant4X/Physics/HadronDecayData/PDGHadronDecayData.h++"
@@ -27,17 +28,20 @@
 #include "Mustard/Geant4X/Physics/HadronDecayPhysics.h++"
 #include "Mustard/IO/PrettyLog.h++"
 #include "Mustard/IO/Print.h++"
+#include "Mustard/Math/Random/Distribution/BreitWigner.h++"
+#include "Mustard/Math/Random/RandomNumberDistribution.h++"
 #include "Mustard/Testing/TestHadronDecay/TestHadronDecay.h++"
 
 #include "G4AntiNeutrinoMu.hh"
 #include "G4ApplicationState.hh"
 #include "G4DalitzDecayChannel.hh"
 #include "G4DecayProcessType.hh"
+#include "G4DecayProducts.hh"
 #include "G4DecayTable.hh"
 #include "G4DynamicParticle.hh"
 #include "G4HadronicParameters.hh"
 #include "G4KL3DecayChannel.hh"
-#include "G4MuonDecayChannel.hh"
+#include "G4LorentzVector.hh"
 #include "G4MuonMinus.hh"
 #include "G4MuonPlus.hh"
 #include "G4NeutrinoMu.hh"
@@ -53,7 +57,6 @@
 #include "G4StateManager.hh"
 #include "G4Step.hh"
 #include "G4String.hh"
-#include "G4TauLeptonicDecayChannel.hh"
 #include "G4ThreeVector.hh"
 #include "G4Track.hh"
 #include "G4UImanager.hh"
@@ -65,12 +68,16 @@
 #include "fmt/format.h"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstdlib>
 #include <iterator>
+#include <limits>
+#include <memory>
 #include <optional>
 #include <source_location>
 #include <span>
+#include <sstream>
 #include <string>
 #include <string_view>
 #include <unordered_map>
@@ -89,6 +96,7 @@ using HData::ChannelClass;
 using HData::ChannelData;
 using HData::ChannelType;
 using HData::HadronDecayDataCommon;
+using Mustard::Geant4X::PhaseSpaceDecayChannel;
 using Mustard::Geant4X::Decay::HadronDecayMakeSpin;
 using Mustard::Geant4X::Physics::FixG4HadronDecayTableData;
 using Mustard::Geant4X::Physics::HadronDecayInstaller;
@@ -116,7 +124,7 @@ public:
         std::string description;
     };
 
-    auto Notify(const char* originOfException, const char* exceptionCode, G4ExceptionSeverity severity, const char* description) -> G4bool override {
+    auto Notify(const char* originOfException, const char* exceptionCode, G4ExceptionSeverity severity, const char* description) -> bool override {
         fEntries.push_back({originOfException != nullptr ? originOfException : "",
                             exceptionCode != nullptr ? exceptionCode : "",
                             severity,
@@ -128,6 +136,22 @@ public:
 private:
     std::vector<Entry> fEntries;
 };
+
+template<typename AAction>
+auto RecordExceptions(AAction&& action) -> std::vector<WarningRecorder::Entry> {
+    WarningRecorder recorder{};
+    const auto stateManager{G4StateManager::GetStateManager()};
+    const auto previousHandler{stateManager->GetExceptionHandler()};
+    stateManager->SetExceptionHandler(&recorder);
+    try {
+        action();
+    } catch (...) {
+        stateManager->SetExceptionHandler(previousHandler);
+        throw;
+    }
+    stateManager->SetExceptionHandler(previousHandler);
+    return recorder.Entries();
+}
 
 auto FindDecayParticle(std::string_view name) -> G4ParticleDefinition* {
     return G4ParticleTable::GetParticleTable()->FindParticle(G4String{name});
@@ -223,30 +247,30 @@ auto ChannelClassName(ChannelClass channelClass) -> std::string_view {
     return "unknown";
 }
 
-auto ChannelClassMatches(ChannelClass expected, const G4VDecayChannel* channel) -> bool {
+auto ChannelClassMatches(ChannelClass expected, const G4VDecayChannel& channel) -> bool {
     switch (expected) {
     case ChannelClass::PhaseSpace:
-        return dynamic_cast<const G4PhaseSpaceDecayChannel*>(channel) != nullptr;
+        return dynamic_cast<const PhaseSpaceDecayChannel*>(&channel) != nullptr;
     case ChannelClass::KL3:
-        return dynamic_cast<const G4KL3DecayChannel*>(channel) != nullptr;
+        return dynamic_cast<const G4KL3DecayChannel*>(&channel) != nullptr;
     case ChannelClass::Dalitz:
-        return dynamic_cast<const G4DalitzDecayChannel*>(channel) != nullptr;
+        return dynamic_cast<const G4DalitzDecayChannel*>(&channel) != nullptr;
     case ChannelClass::NeutronBeta:
-        return dynamic_cast<const G4NeutronBetaDecayChannel*>(channel) != nullptr;
+        return dynamic_cast<const G4NeutronBetaDecayChannel*>(&channel) != nullptr;
     case ChannelClass::PionRadiative:
-        return dynamic_cast<const G4PionRadiativeDecayChannel*>(channel) != nullptr;
+        return dynamic_cast<const G4PionRadiativeDecayChannel*>(&channel) != nullptr;
     }
     return false;
 }
 
-auto KnownChannelClass(const G4VDecayChannel* channel) -> bool {
-    return dynamic_cast<const G4PhaseSpaceDecayChannel*>(channel) != nullptr or
-           dynamic_cast<const G4KL3DecayChannel*>(channel) != nullptr or
-           dynamic_cast<const G4DalitzDecayChannel*>(channel) != nullptr or
-           dynamic_cast<const G4NeutronBetaDecayChannel*>(channel) != nullptr or
-           dynamic_cast<const G4PionRadiativeDecayChannel*>(channel) != nullptr or
-           dynamic_cast<const G4MuonDecayChannel*>(channel) != nullptr or
-           dynamic_cast<const G4TauLeptonicDecayChannel*>(channel) != nullptr;
+auto KnownChannelClass(const G4VDecayChannel& channel) -> bool {
+    // Untouched Geant4-default tables can still hold native G4 phase-space channels.
+    return dynamic_cast<const PhaseSpaceDecayChannel*>(&channel) != nullptr or
+           dynamic_cast<const G4PhaseSpaceDecayChannel*>(&channel) != nullptr or
+           dynamic_cast<const G4KL3DecayChannel*>(&channel) != nullptr or
+           dynamic_cast<const G4DalitzDecayChannel*>(&channel) != nullptr or
+           dynamic_cast<const G4NeutronBetaDecayChannel*>(&channel) != nullptr or
+           dynamic_cast<const G4PionRadiativeDecayChannel*>(&channel) != nullptr;
 }
 
 auto TargetStateNames() -> std::unordered_set<std::string> {
@@ -372,7 +396,7 @@ auto CheckHeaderTables(const AStates& states, const AChannels& channels, bool ge
             if (not CheckCondition(channel != nullptr, fmt::format("state '{}' channel {} is null", state.parentName, i))) {
                 return false;
             }
-            if (not CheckCondition(ChannelClassMatches(expected.channelClass, channel),
+            if (not CheckCondition(ChannelClassMatches(expected.channelClass, *channel),
                                    fmt::format("state '{}' channel {} is not the '{}' channel class", state.parentName, i, ChannelClassName(expected.channelClass)))) {
                 return false;
             }
@@ -392,8 +416,8 @@ auto CheckHeaderTables(const AStates& states, const AChannels& channels, bool ge
             }
         }
     }
-    const auto expectedPrimary{generated ? 4073 : 311};
-    const auto expectedFallback{generated ? 27 : 21};
+    const auto expectedPrimary{generated ? 4276 : 311};
+    const auto expectedFallback{generated ? 25 : 21};
     return CheckCondition(primaryChannels == expectedPrimary and fallbackChannels == expectedFallback,
                           fmt::format("{} header channel type counts are {} primary + {} fallback, expected {} + {}",
                                       generated ? "generated" : "fixed-G4-default", primaryChannels, fallbackChannels, expectedPrimary, expectedFallback));
@@ -439,7 +463,7 @@ auto CountDecayIntegrity(int expectedTables) -> bool {
             if (particle->IsShortLived() and channel->GetNumberOfDaughters() > shortLivedMaxDaughters) {
                 limitViolation = true;
             }
-            if (not KnownChannelClass(channel)) {
+            if (not KnownChannelClass(*channel)) {
                 unknownClass = true;
             }
             const auto br{channel->GetBR()};
@@ -513,6 +537,483 @@ auto DecayOnce(HadronDecayMakeSpin& process, G4ParticleDefinition* particle, dou
     return process.PostStepDoIt(track, step);
 }
 
+auto CheckBreitWignerDistribution(std::string_view testName) -> bool {
+    static_assert(Random::RandomNumberDistribution<Random::BreitWigner<>>);
+    Random::BreitWigner<double> untruncated{0.0, 1.0};
+    if (not CheckCondition(std::isinf(untruncated.Min()) and untruncated.Min() < 0 and
+                               std::isinf(untruncated.Max()) and untruncated.Max() > 0,
+                           "Default Breit-Wigner distribution is unexpectedly truncated")) {
+        return false;
+    }
+    auto& rng{Env::RandomEngine()};
+    int outsideUnitInterval{};
+    std::vector<double> untruncatedSamples;
+    untruncatedSamples.reserve(100'000);
+    for (int i{}; i < 100'000; ++i) {
+        const double sample{untruncated(rng)};
+        if (not CheckCondition(std::isfinite(sample), "Untruncated Breit-Wigner produced a non-finite sample")) {
+            return false;
+        }
+        untruncatedSamples.push_back(sample);
+        if (std::abs(sample) > 1.0) {
+            ++outsideUnitInterval;
+        }
+    }
+    if (not CheckCondition(outsideUnitInterval > 0, "Untruncated Breit-Wigner produced no samples outside [-1, 1]")) {
+        return false;
+    }
+    std::ranges::sort(untruncatedSamples);
+    const auto median{untruncatedSamples[untruncatedSamples.size() / 2]};
+    const auto lowerQuartile{untruncatedSamples[untruncatedSamples.size() / 4]};
+    const auto upperQuartile{untruncatedSamples[untruncatedSamples.size() * 3 / 4]};
+    if (not CheckCondition(std::abs(median) < 0.05 and std::abs((upperQuartile - lowerQuartile) - 2.0) < 0.1,
+                           fmt::format("Untruncated Breit-Wigner shape is wrong: median={}, IQR={}",
+                                       median, upperQuartile - lowerQuartile))) {
+        return false;
+    }
+    Random::BreitWigner<double> truncated{0.0, 1.0, -1.0, 1.0};
+    if (not CheckCondition(truncated.Min() == -1.0 and truncated.Max() == 1.0,
+                           "Truncated Breit-Wigner bounds are wrong")) {
+        return false;
+    }
+    double truncatedSum{};
+    for (int i{}; i < 100'000; ++i) {
+        const double sample{truncated(rng)};
+        if (not CheckCondition(std::isfinite(sample) and sample >= -1.0 and sample <= 1.0,
+                               "Truncated Breit-Wigner produced a sample outside its bounds")) {
+            return false;
+        }
+        truncatedSum += sample;
+    }
+    const auto truncatedMean{truncatedSum / 100'000.0};
+    if (not CheckCondition(std::abs(truncatedMean) < 0.03,
+                           fmt::format("Truncated Breit-Wigner mean is wrong: {}", truncatedMean))) {
+        return false;
+    }
+    const Random::BreitWignerParameter<double> customParameter{2.0, 0.5, -1.0, 4.0};
+    for (int i{}; i < 10'000; ++i) {
+        const double sample{untruncated(rng, customParameter)};
+        if (not CheckCondition(std::isfinite(sample) and sample >= -1.0 and sample <= 4.0,
+                               "Breit-Wigner parameter overload produced an out-of-range sample")) {
+            return false;
+        }
+    }
+    std::stringstream parameterStream;
+    parameterStream << truncated.Parameter();
+    Random::BreitWignerParameter<double> parsedParameter{};
+    parameterStream >> parsedParameter;
+    if (not CheckCondition(parameterStream and parsedParameter.Mu() == 0.0 and parsedParameter.Gamma() == 1.0 and
+                               parsedParameter.Truncated() and parsedParameter.Infimum() == -1.0 and parsedParameter.Supremum() == 1.0,
+                           "Truncated Breit-Wigner parameter stream roundtrip failed")) {
+        return false;
+    }
+    std::stringstream untruncatedStream;
+    untruncatedStream << untruncated.Parameter();
+    Random::BreitWignerParameter<double> parsedUntruncated{};
+    untruncatedStream >> parsedUntruncated;
+    if (not CheckCondition(untruncatedStream and parsedUntruncated.Mu() == 0.0 and parsedUntruncated.Gamma() == 1.0 and
+                               not parsedUntruncated.Truncated() and std::isinf(parsedUntruncated.Infimum()) and
+                               parsedUntruncated.Infimum() < 0 and std::isinf(parsedUntruncated.Supremum()) and
+                               parsedUntruncated.Supremum() > 0,
+                           "Untruncated Breit-Wigner parameter stream roundtrip failed")) {
+        return false;
+    }
+    Random::BreitWigner<double> adjustable{0.0, 1.0};
+    adjustable.Truncation(-2.0, 2.0);
+    if (not CheckCondition(adjustable.Min() == -2.0 and adjustable.Max() == 2.0, "Breit-Wigner Truncation did not set bounds")) {
+        return false;
+    }
+    adjustable.RemoveTruncation();
+    if (not CheckCondition(std::isinf(adjustable.Min()) and adjustable.Min() < 0 and std::isinf(adjustable.Max()) and
+                               adjustable.Max() > 0 and not adjustable.Truncated(),
+                           "Breit-Wigner RemoveTruncation did not restore unbounded support")) {
+        return false;
+    }
+    std::stringstream invalidTruncationStream{"0 1 2"};
+    Random::BreitWignerParameter<double> invalidTruncationParameter{};
+    invalidTruncationStream >> invalidTruncationParameter;
+    if (not CheckCondition(not invalidTruncationStream, "Breit-Wigner stream accepted an invalid truncation flag")) {
+        return false;
+    }
+    std::stringstream missingBoundsStream{"0 1 1"};
+    Random::BreitWignerParameter<double> missingBoundsParameter{};
+    missingBoundsStream >> missingBoundsParameter;
+    if (not CheckCondition(not missingBoundsStream, "Breit-Wigner stream accepted missing truncation bounds")) {
+        return false;
+    }
+    // Invalid gamma values and reversed bounds are documented preconditions of
+    // BreitWigner and are intentionally not checked at runtime.
+    Mustard::MasterPrintLn("{}: BreitWigner default, truncation, shape, parameter overload and stream validation verified.", testName);
+    return true;
+}
+
+auto CheckSyntheticPhaseSpaceDecays(std::string_view testName) -> bool {
+    constexpr auto maxDaughters{PhaseSpaceDecayChannel::MaxDaughters()};
+    if (not CheckCondition(maxDaughters == 12,
+                           fmt::format("Unexpected phase-space maximum daughter count {}", maxDaughters))) {
+        return false;
+    }
+    const auto particleTable{G4ParticleTable::GetParticleTable()};
+    if (not CheckCondition(particleTable != nullptr, "Particle table is unavailable")) {
+        return false;
+    }
+    const G4String parentName{"J/psi"};
+    if (not CheckCondition(particleTable->FindParticle(parentName) != nullptr,
+                           "J/psi is unavailable for synthetic phase-space checks")) {
+        return false;
+    }
+    const auto checkDecay{[&](PhaseSpaceDecayChannel& channel, int expectedDaughters, double parentMass,
+                              double* firstDaughterMass = nullptr) -> bool {
+        std::unique_ptr<G4DecayProducts> products{channel.DecayIt(parentMass)};
+        if (not CheckCondition(products != nullptr and products->entries() == expectedDaughters,
+                               fmt::format("Phase-space channel for '{}' produced {} products, expected {}",
+                                           parentName, products == nullptr ? -1 : products->entries(), expectedDaughters))) {
+            return false;
+        }
+        G4LorentzVector sum{};
+        for (int i{}; i < products->entries(); ++i) {
+            const G4DynamicParticle* product{(*products)[i]};
+            if (not CheckCondition(product != nullptr and product->GetDefinition() != nullptr and
+                                       product->GetDefinition()->GetParticleName() == channel.GetDaughterName(i),
+                                   fmt::format("Phase-space channel for '{}' produced a wrong daughter at index {}",
+                                               parentName, i))) {
+                return false;
+            }
+            const G4LorentzVector momentum{product->Get4Momentum()};
+            if (not CheckCondition(std::isfinite(momentum.e()) and std::isfinite(momentum.x()) and
+                                       std::isfinite(momentum.y()) and std::isfinite(momentum.z()),
+                                   fmt::format("Phase-space channel for '{}' produced a non-finite momentum at index {}",
+                                               parentName, i))) {
+                return false;
+            }
+            sum += momentum;
+        }
+        if (firstDaughterMass != nullptr) {
+            *firstDaughterMass = (*products)[0]->GetMass();
+        }
+        return CheckCondition(std::abs(sum.e() - parentMass) <= 1.0e-8 * parentMass and
+                                  sum.vect().mag() <= 1.0e-8 * parentMass,
+                              fmt::format("Phase-space channel for '{}' violates 4-momentum conservation: E={} |p|={} parent={}",
+                                          parentName, sum.e(), sum.vect().mag(), parentMass));
+    }};
+
+    std::array<std::string_view, maxDaughters> names{};
+    names.fill("pi0");
+    // Cover every daughter-count branch of PhaseSpaceDecayChannel::DecayIt.
+    for (int n{2}; n <= maxDaughters; ++n) {
+        PhaseSpaceDecayChannel channel{parentName, 1.0, std::span<const std::string_view>{names}.first(n)};
+        if (not checkDecay(channel, n, 4000.0)) {
+            return false;
+        }
+    }
+    Mustard::MasterPrintLn("{}: synthetic 2..12-body phase-space decays conserve 4-momentum.", testName);
+
+    const std::array<std::string_view, 2> twoBodyNames{"delta+", "pi0"};
+    PhaseSpaceDecayChannel twoBodyBroad{parentName, 1.0, std::span<const std::string_view>{twoBodyNames}};
+    const std::array<std::string_view, 5> fiveBodyNames{"delta+", "pi0", "pi0", "pi0", "pi0"};
+    PhaseSpaceDecayChannel fiveBodyBroad{parentName, 1.0, std::span<const std::string_view>{fiveBodyNames}};
+    const auto checkDynamicMassSampling{[&](PhaseSpaceDecayChannel& channel, int expectedDaughters, double parentMass) -> bool {
+        const auto firstDaughter{channel.GetDaughter(0)};
+        if (not CheckCondition(firstDaughter != nullptr, "Dynamic-mass channel has no first daughter")) {
+            return false;
+        }
+        const double nominalMass{firstDaughter->GetPDGMass()};
+        bool varied{};
+        for (int i{}; i < 50; ++i) {
+            double sampledMass{};
+            if (not checkDecay(channel, expectedDaughters, parentMass, &sampledMass)) {
+                return false;
+            }
+            varied = varied or std::abs(sampledMass - nominalMass) > 1.0e-6;
+        }
+        return CheckCondition(varied, fmt::format("Dynamic daughter-mass sampling did not vary for a {}-body channel", expectedDaughters));
+    }};
+    if (not checkDynamicMassSampling(twoBodyBroad, 2, 1350.0) or
+        not checkDynamicMassSampling(fiveBodyBroad, 5, 1750.0)) {
+        return false;
+    }
+    Mustard::MasterPrintLn("{}: dynamic daughter-mass sampling verified for 2- and 5-body channels.", testName);
+
+    const std::array<std::string_view, maxDaughters + 1> badNames{[] {
+        std::array<std::string_view, maxDaughters + 1> result{};
+        result.fill("pi0");
+        return result;
+    }()};
+    // This test installs a non-aborting G4 exception handler to verify the
+    // FatalException notification for invalid arguments.  It intentionally does
+    // not test the default fatal termination path.
+    const auto rejects{[&](int numberOfDaughters) -> bool {
+        WarningRecorder recorder{};
+        const auto stateManager{G4StateManager::GetStateManager()};
+        const auto previousHandler{stateManager->GetExceptionHandler()};
+        stateManager->SetExceptionHandler(&recorder);
+        try {
+            [[maybe_unused]] PhaseSpaceDecayChannel bad{parentName, 1.0,
+                                                        std::span<const std::string_view>{badNames}.first(numberOfDaughters)};
+        } catch (...) {
+            stateManager->SetExceptionHandler(previousHandler);
+            return false;
+        }
+        stateManager->SetExceptionHandler(previousHandler);
+        return recorder.Entries().size() == 1 and recorder.Entries().front().severity == FatalException and
+               recorder.Entries().front().description.find("Expected 2 to 12 daughters") != std::string::npos;
+    }};
+    if (not CheckCondition(rejects(1) and rejects(13),
+                           "Phase-space daughter-count validation did not raise fatal Geant4 exceptions for 1 and 13 daughters")) {
+        return false;
+    }
+
+    PhaseSpaceDecayChannel gammaGamma{
+        parentName, 1.0, {"gamma", "gamma"}
+    };
+    if (not CheckCondition(gammaGamma.GetParent() != nullptr and gammaGamma.IsOKWithParentMass(0.0) and
+                               gammaGamma.IsOKWithParentMass(-1.0),
+                           "Massless gamma-gamma channel is not open at literal zero and negative parent mass")) {
+        return false;
+    }
+    std::unique_ptr<G4DecayProducts> gammaProducts{gammaGamma.DecayIt(0.0)};
+    if (not CheckCondition(gammaProducts != nullptr and gammaProducts->entries() == 2,
+                           "Massless gamma-gamma decay at parent mass zero did not return two products")) {
+        return false;
+    }
+    G4LorentzVector gammaSum{};
+    for (int i{}; i < gammaProducts->entries(); ++i) {
+        gammaSum += (*gammaProducts)[i]->Get4Momentum();
+    }
+    if (not CheckCondition(gammaSum.e() == 0.0 and gammaSum.vect().mag() == 0.0,
+                           fmt::format("Massless gamma-gamma decay at parent mass zero is not at rest: E={} |p|={}",
+                                       gammaSum.e(), gammaSum.vect().mag()))) {
+        return false;
+    }
+    Mustard::MasterPrintLn("{}: massless equality threshold returns zero-momentum products.", testName);
+
+    PhaseSpaceDecayChannel twoPion{
+        parentName, 1.0, {"pi0", "pi0"}
+    };
+    const double twoPionSumMass{2 * twoPion.GetDaughter(0)->GetPDGMass()};
+    if (not CheckCondition(twoPion.IsOKWithParentMass(twoPionSumMass) and
+                               not twoPion.IsOKWithParentMass(twoPionSumMass - 1.0),
+                           "Two-body open predicate does not respect the exact nominal threshold")) {
+        return false;
+    }
+    std::unique_ptr<G4DecayProducts> thresholdProducts{twoPion.DecayIt(twoPionSumMass)};
+    if (not CheckCondition(thresholdProducts != nullptr and thresholdProducts->entries() == 2,
+                           "Two-body exact-threshold decay did not return two products")) {
+        return false;
+    }
+    G4LorentzVector thresholdSum{};
+    for (int i{}; i < thresholdProducts->entries(); ++i) {
+        thresholdSum += (*thresholdProducts)[i]->Get4Momentum();
+    }
+    if (not CheckCondition(std::abs(thresholdSum.e() - twoPionSumMass) <= 1.0e-9 and
+                               thresholdSum.vect().mag() <= 1.0e-9,
+                           fmt::format("Two-body exact-threshold decay does not conserve 4-momentum: E={} |p|={} expected={}",
+                                       thresholdSum.e(), thresholdSum.vect().mag(), twoPionSumMass))) {
+        return false;
+    }
+    Mustard::MasterPrintLn("{}: exact positive-mass threshold returns zero-momentum products.", testName);
+
+    if (not CheckCondition(twoBodyBroad.IsOKWithParentMass(1350.0) and
+                               not twoBodyBroad.IsOKWithParentMass(1000.0) and
+                               fiveBodyBroad.IsOKWithParentMass(1750.0) and
+                               not fiveBodyBroad.IsOKWithParentMass(1400.0),
+                           "Custom dynamic-mass open predicate disagrees with the sampler window")) {
+        return false;
+    }
+    Mustard::MasterPrintLn("{}: custom dynamic-mass open predicate matches the sampler window.", testName);
+
+    std::unique_ptr<G4DecayProducts> negativeMassProducts{gammaGamma.DecayIt(-1.0)};
+    G4LorentzVector negativeMassSum{};
+    if (negativeMassProducts != nullptr) {
+        for (int i{}; i < negativeMassProducts->entries(); ++i) {
+            negativeMassSum += (*negativeMassProducts)[i]->Get4Momentum();
+        }
+    }
+    if (not CheckCondition(negativeMassProducts != nullptr and negativeMassProducts->entries() == 2 and
+                               std::abs(negativeMassSum.e() - gammaGamma.GetParentMass()) <= 1.0e-8 * gammaGamma.GetParentMass() and
+                               negativeMassSum.vect().mag() <= 1.0e-8 * gammaGamma.GetParentMass(),
+                           "Negative parent mass did not select the nominal parent mass in DecayIt")) {
+        return false;
+    }
+    Mustard::MasterPrintLn("{}: negative parent mass selects nominal mass in DecayIt.", testName);
+
+    std::unique_ptr<G4DecayProducts> closedProducts;
+    const auto closedEntries{RecordExceptions([&] {
+        closedProducts.reset(twoPion.DecayIt(twoPionSumMass - 1.0));
+    })};
+    if (not CheckCondition(closedProducts != nullptr and closedProducts->entries() == 0 and
+                               closedEntries.size() == 1 and closedEntries.front().severity == JustWarning and
+                               closedEntries.front().description.find("Cannot generate") != std::string::npos,
+                           "Closed channel did not emit a warning and return empty products")) {
+        return false;
+    }
+    Mustard::MasterPrintLn("{}: closed channel warns and returns empty products.", testName);
+
+    const auto emptyParentEntries{RecordExceptions([&] {
+        [[maybe_unused]] PhaseSpaceDecayChannel bad{
+            "", 1.0, {"pi0", "pi0"}
+        };
+    })};
+    if (not CheckCondition(emptyParentEntries.size() == 1 and emptyParentEntries.front().severity == FatalException and
+                               emptyParentEntries.front().description.find("Parent name must not be empty") != std::string::npos,
+                           "Empty parent name did not raise the expected fatal exception")) {
+        return false;
+    }
+    const auto emptyDaughterEntries{RecordExceptions([&] {
+        [[maybe_unused]] PhaseSpaceDecayChannel bad{
+            parentName, 1.0, {"pi0", ""}
+        };
+    })};
+    if (not CheckCondition(emptyDaughterEntries.size() == 1 and emptyDaughterEntries.front().severity == FatalException and
+                               emptyDaughterEntries.front().description.find("empty daughter name at index 1") != std::string::npos,
+                           "Empty daughter name did not raise the expected fatal exception")) {
+        return false;
+    }
+    Mustard::MasterPrintLn("{}: empty parent and daughter names raise fatal exceptions.", testName);
+
+    PhaseSpaceDecayChannel zeroRange{
+        parentName, 1.0, {"delta+", "pi0"}
+    };
+    zeroRange.SetRangeMass(0.0);
+    const double zeroRangeSumMass{zeroRange.GetDaughter(0)->GetPDGMass() + zeroRange.GetDaughter(1)->GetPDGMass()};
+    if (not CheckCondition(zeroRange.IsOKWithParentMass(zeroRangeSumMass) and
+                               not zeroRange.IsOKWithParentMass(zeroRangeSumMass - 1.0),
+                           "Zero range mass did not reduce the channel to the nominal-mass threshold")) {
+        return false;
+    }
+    std::unique_ptr<G4DecayProducts> zeroRangeProducts{zeroRange.DecayIt(zeroRangeSumMass)};
+    G4LorentzVector zeroRangeSum{};
+    if (zeroRangeProducts != nullptr) {
+        for (int i{}; i < zeroRangeProducts->entries(); ++i) {
+            zeroRangeSum += (*zeroRangeProducts)[i]->Get4Momentum();
+        }
+    }
+    if (not CheckCondition(zeroRangeProducts != nullptr and zeroRangeProducts->entries() == 2 and
+                               std::abs(zeroRangeSum.e() - zeroRangeSumMass) <= 1.0e-8 * zeroRangeSumMass and
+                               zeroRangeSum.vect().mag() <= 1.0e-8 * zeroRangeSumMass,
+                           "Zero range mass did not produce zero-momentum products at the nominal threshold")) {
+        return false;
+    }
+    Mustard::MasterPrintLn("{}: zero range mass behaves as the Geant4 zero-width limit.", testName);
+
+    PhaseSpaceDecayChannel invalidRange{
+        parentName, 1.0, {"delta+", "pi0"}
+    };
+    invalidRange.SetRangeMass(std::numeric_limits<double>::infinity());
+    const auto invalidRangeEntries{RecordExceptions([&] {
+        [[maybe_unused]] const bool open{invalidRange.IsOKWithParentMass(1350.0)};
+    })};
+    if (not CheckCondition(invalidRangeEntries.size() == 1 and invalidRangeEntries.front().severity == FatalException and
+                               invalidRangeEntries.front().description.find("Invalid decay range mass") != std::string::npos,
+                           "Invalid decay range mass did not raise the expected fatal exception")) {
+        return false;
+    }
+    Mustard::MasterPrintLn("{}: invalid decay range mass raises a fatal exception.", testName);
+    return true;
+}
+
+auto CheckInstalledPhaseSpaceDecays(std::string_view testName) -> bool {
+    const auto particleTable{G4ParticleTable::GetParticleTable()};
+    if (not CheckCondition(particleTable != nullptr, "Particle table is unavailable")) {
+        return false;
+    }
+    const auto iterator{particleTable->GetIterator()};
+    if (not CheckCondition(iterator != nullptr, "Particle iterator is unavailable")) {
+        return false;
+    }
+    constexpr int expectedPhaseSpaceChannels{4614}; // 4282 generated + 332 fixed.
+    const auto dynamicMassFloorFactor{HadronDecayDataCommon::DynamicMassFloorFactor()};
+    int checked{};
+    int failures{};
+    int floorChecked{};
+    int floorMultiBodyChecked{};
+    int floorFailures{};
+    iterator->reset();
+    while ((*iterator)()) {
+        const G4ParticleDefinition* particle{iterator->value()};
+        if (particle == nullptr or particle->GetDecayTable() == nullptr) {
+            continue;
+        }
+        const auto table{particle->GetDecayTable()};
+        const double nominalMass{particle->GetPDGMass()};
+        const double floor{std::max(0.0, nominalMass - dynamicMassFloorFactor * particle->GetPDGWidth())};
+        for (int i{}; i < table->entries(); ++i) {
+            const auto channel{table->GetDecayChannel(i)};
+            if (dynamic_cast<const PhaseSpaceDecayChannel*>(channel) == nullptr) {
+                continue;
+            }
+            ++checked;
+            std::unique_ptr<G4DecayProducts> products{channel->DecayIt(nominalMass)};
+            const bool ok{products != nullptr and products->entries() == channel->GetNumberOfDaughters()};
+            if (ok) {
+                G4LorentzVector sum{};
+                for (int j{}; j < products->entries(); ++j) {
+                    sum += (*products)[j]->Get4Momentum();
+                }
+                if (std::abs(sum.e() - nominalMass) > 1.0e-7 * nominalMass or
+                    sum.vect().mag() > 1.0e-7 * nominalMass) {
+                    if (failures < 5) {
+                        Mustard::MasterPrintLn("{}: 4-momentum conservation failed for '{}' channel {}.",
+                                               testName, particle->GetParticleName(), i);
+                    }
+                    ++failures;
+                }
+            } else {
+                if (failures < 5) {
+                    Mustard::MasterPrintLn("{}: channel {} of '{}' produced {} products at nominal mass, expected {}.",
+                                           testName, i, particle->GetParticleName(),
+                                           products == nullptr ? -1 : products->entries(), channel->GetNumberOfDaughters());
+                }
+                ++failures;
+            }
+            if (channel->IsOKWithParentMass(floor)) {
+                ++floorChecked;
+                if (channel->GetNumberOfDaughters() >= 3) {
+                    ++floorMultiBodyChecked;
+                }
+                std::unique_ptr<G4DecayProducts> floorProducts{channel->DecayIt(floor)};
+                bool floorOk{floorProducts != nullptr and floorProducts->entries() == channel->GetNumberOfDaughters()};
+                if (floorOk) {
+                    G4LorentzVector sum{};
+                    for (int j{}; j < floorProducts->entries(); ++j) {
+                        sum += (*floorProducts)[j]->Get4Momentum();
+                    }
+                    const auto tolerance{1.0e-7 * std::max(1.0, floor)};
+                    if (std::abs(sum.e() - floor) > tolerance or sum.vect().mag() > tolerance) {
+                        if (floorFailures < 5) {
+                            Mustard::MasterPrintLn("{}: 4-momentum conservation failed for '{}' channel {} at the dynamic floor.",
+                                                   testName, particle->GetParticleName(), i);
+                        }
+                        floorOk = false;
+                    }
+                } else if (floorFailures < 5) {
+                    Mustard::MasterPrintLn("{}: channel {} of '{}' produced {} products at the dynamic floor, expected {}.",
+                                           testName, i, particle->GetParticleName(),
+                                           floorProducts == nullptr ? -1 : floorProducts->entries(), channel->GetNumberOfDaughters());
+                }
+                if (not floorOk) {
+                    ++floorFailures;
+                }
+            }
+        }
+    }
+    if (not CheckCondition(checked == expectedPhaseSpaceChannels and failures == 0,
+                           fmt::format("expected {} installed phase-space channels, checked {}, {} failed",
+                                       expectedPhaseSpaceChannels, checked, failures))) {
+        return false;
+    }
+    if (not CheckCondition(floorChecked > 0 and floorMultiBodyChecked > 0 and floorFailures == 0,
+                           fmt::format("dynamic-floor check: {} open channels ({} multi-body), {} failed",
+                                       floorChecked, floorMultiBodyChecked, floorFailures))) {
+        return false;
+    }
+    Mustard::MasterPrintLn("{}: {} installed phase-space channels decayed at nominal mass with 4-momentum conservation.",
+                           testName, checked);
+    Mustard::MasterPrintLn("{}: {} installed phase-space channels ({} multi-body) decayed at the dynamic floor with 4-momentum conservation.",
+                           testName, floorChecked, floorMultiBodyChecked);
+    return true;
+}
+
 } // namespace TestHadronDecaySection
 
 } // namespace
@@ -525,8 +1026,8 @@ TestHadronDecay::TestHadronDecay(std::string name, std::string description, std:
     fPhysicsList{std::move(physicsList)} {}
 
 auto TestHadronDecay::Main(int argc, char* argv[]) const -> int {
-    Mustard::CLI::BasicCLI<> cli;
-    Mustard::Env::MPIEnv env{argc, argv, cli};
+    Mustard::CLI::MonteCarloCLI<> cli;
+    Mustard::Env::MPIMonteCarloEnv env{argc, argv, cli};
     const auto testName{Name()};
 
     using namespace TestHadronDecaySection;
@@ -545,8 +1046,8 @@ auto TestHadronDecay::Main(int argc, char* argv[]) const -> int {
         return EXIT_FAILURE;
     }
 
-    if (not CheckCondition(PDGHadronDecayData::StateCount() == 308 and PDGHadronDecayData::ChannelCount() == 4100,
-                           fmt::format("generated header has {}/{} states/channels, expected 308/4100", PDGHadronDecayData::StateCount(), PDGHadronDecayData::ChannelCount())) or
+    if (not CheckCondition(PDGHadronDecayData::StateCount() == 308 and PDGHadronDecayData::ChannelCount() == 4301,
+                           fmt::format("generated header has {}/{} states/channels, expected 308/4301", PDGHadronDecayData::StateCount(), PDGHadronDecayData::ChannelCount())) or
         not CheckCondition(FixG4HadronDecayTableData::StateCount() == 56 and FixG4HadronDecayTableData::ChannelCount() == 332,
                            fmt::format("fixed G4-default header has {}/{} states/channels, expected 56/332", FixG4HadronDecayTableData::StateCount(), FixG4HadronDecayTableData::ChannelCount()))) {
         return EXIT_FAILURE;
@@ -665,6 +1166,11 @@ auto TestHadronDecay::Main(int argc, char* argv[]) const -> int {
         return EXIT_FAILURE;
     }
     if (not CountDecayIntegrity(static_cast<int>(expectedLiveTables))) {
+        return EXIT_FAILURE;
+    }
+    if (not CheckBreitWignerDistribution(testName) or
+        not CheckSyntheticPhaseSpaceDecays(testName) or
+        not CheckInstalledPhaseSpaceDecays(testName)) {
         return EXIT_FAILURE;
     }
 
@@ -787,6 +1293,9 @@ auto TestHadronDecay::Main(int argc, char* argv[]) const -> int {
             if (not CheckCondition(change != nullptr and change->GetTrackStatus() == fStopAndKill,
                                    fmt::format("{} decay did not kill the parent", particle->GetParticleName()))) {
                 return false;
+            }
+            if (change->GetNumberOfSecondaries() != 2) {
+                continue;
             }
             G4Track* muon{};
             G4Track* neutrino{};

@@ -28,7 +28,7 @@ namespace Mustard::Geant4X::inline Physics::inline HadronDecayData {
 
 /// @brief Geant4 decay channel class used to build a channel.
 enum struct ChannelClass : std::int_least8_t {
-    PhaseSpace,    ///< G4PhaseSpaceDecayChannel.
+    PhaseSpace,    ///< Mustard::Geant4X::PhaseSpaceDecayChannel.
     KL3,           ///< G4KL3DecayChannel.
     Dalitz,        ///< G4DalitzDecayChannel.
     NeutronBeta,   ///< G4NeutronBetaDecayChannel.
@@ -44,11 +44,11 @@ enum struct ChannelType : std::int_least8_t {
 
 /// @brief One G4-facing decay channel.
 struct ChannelData {
-    ChannelClass channelClass;                    ///< Geant4 decay channel class.
-    ChannelType channelType;                      ///< Channel origin.
-    int daughterCount;                            ///< Number of valid daughterName entries.
-    std::array<std::string_view, 5> daughterName; ///< G4 daughter names in the constructor/table order; unused entries are empty.
-    double branchingRatio;                        ///< Final G4-facing branching fraction, normalized over the table.
+    ChannelClass channelClass;                     ///< Geant4 decay channel class.
+    ChannelType channelType;                       ///< Channel origin.
+    int daughterCount;                             ///< Number of valid daughterName entries.
+    std::array<std::string_view, 12> daughterName; ///< G4 daughter names in the constructor/table order; unused entries are empty.
+    double branchingRatio;                         ///< Final G4-facing branching fraction, normalized over the table.
 };
 
 /// @brief One G4 decay-table state.
@@ -61,6 +61,13 @@ struct StateData {
 };
 
 /// @brief Shared runtime constants for the generated hadron decay tables.
+///
+/// PhaseSpace channels are built with
+/// Mustard::Geant4X::PhaseSpaceDecayChannel, which implements a custom
+/// sampler-consistent IsOKWithParentMass predicate and samples unstable
+/// daughter masses with the truncated Breit-Wigner convention for every
+/// multiplicity up to PhaseSpaceMaxDaughters() daughters.  Two daughters
+/// is the implicit class minimum.
 ///
 /// PhaseSpaceMaxDaughters() is the phase-space maximum daughter count.
 /// ShortLivedDecayMaxDaughters() is the G4KineticTrack/cascade transport
@@ -82,7 +89,7 @@ public:
     static constexpr auto G4Version() -> auto { return fgG4Version; }
 
 private:
-    static constexpr int fgPhaseSpaceMaxDaughters{5};
+    static constexpr int fgPhaseSpaceMaxDaughters{12};
     static constexpr int fgShortLivedDecayMaxDaughters{4};
     static constexpr double fgDynamicMassFloorFactor{2.5};
     static constexpr std::string_view fgPDGEdition{"2026"};

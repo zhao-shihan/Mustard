@@ -80,7 +80,7 @@ private:
 
     static auto BuildTable(const G4ParticleDefinition& parent, const StateData& state, std::span<const ChannelData> channels,
                            bool shortLived, bool fixedG4Table, std::string& skipReason) -> G4DecayTable*;
-    static auto ClassAllowed(const G4VDecayChannel* channel) -> bool;
+    static auto DecayChannelAllowed(const G4VDecayChannel& channel) -> bool;
     static auto CompileTimeG4Version() -> std::string;
 
     struct TableCheck {
