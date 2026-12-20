@@ -296,9 +296,20 @@ auto MyFunction2(double x) -> auto {
 ### Initializations
 - Variable and initializer in the same line if possible
 - Always place Lambda name and initializer in the same line, wrap Lambda body
+- When the expected type is already known from context (function argument, assignment, return, or container element), use a braced-init-list directly and omit the type; write the type only when the context does not supply it
 ```cpp
 const std::string detectorName{"detector"};
 const auto eta{std::sqrt(x + epsilon)};
+
+// √ Good: the known type supplies the braced-init-list
+generator(Env::RandomEngine(), {parentMass, {}});
+values = {1, 2};
+return {1, 2};
+
+// × Bad: redundant type where the context already provides it
+generator(Env::RandomEngine(), VectorLor{parentMass, {}});
+values = std::vector<int>{1, 2};
+return std::vector<int>{1, 2};
 
 // √ Good
 constexpr auto CompareTrackID{[](const auto& hit1, const auto& hit2) {
@@ -775,6 +786,7 @@ enum Status1 {
 - **Always use brace initialization `{}` for initializers**
 - Only use parentheses `()` when really necessary, for example to avoid a constructor overload that takes `std::initializer_list`, or when `{}` causes `clang-format` to produce clearly wrong formatting (for example, forcing a very short initializer onto its own line).
 - **Never use assignment `=` in initializer lists**
+- **Omit the type when the context already supplies it:** in function arguments, assignments, return statements, and container elements, write the braced-init-list directly instead of repeating the type.
 
 ```cpp
 // ✓ CORRECT: Brace initialization
@@ -846,6 +858,7 @@ Example::Example(int val, std::vector<int> vec, std::string str = {}) :
 - Use brace initialization for local variables as well
 - Use `auto` with brace initialization when the initializer determines the type
 - **Write the explicit type when the type is already known**: prefer `T var{...}` over `auto var{T{...}}`; never repeat the type inside the initializer
+- For values initialized in place where the type is already known from context (function argument, assignment, return, or container element), use the braced-init-list directly and omit the type; the explicit-type rule above applies to declarations
 - For zero-initialization, write the type explicitly: use `T var{}`, not `auto var{T{}}` or `auto var{0.}`. Empty braces carry no type for `auto`, and an explicit type makes the zero value and its type clear
 - Using `auto` with a non-zero literal whose type is obvious (e.g., `auto k{2}`) remains acceptable
 
