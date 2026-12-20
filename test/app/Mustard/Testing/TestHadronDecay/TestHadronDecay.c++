@@ -58,6 +58,8 @@
 #include "G4Step.hh"
 #include "G4String.hh"
 #include "G4ThreeVector.hh"
+#include "G4TouchableHandle.hh"
+#include "G4TouchableHistory.hh"
 #include "G4Track.hh"
 #include "G4UImanager.hh"
 #include "G4VDecayChannel.hh"
@@ -548,6 +550,10 @@ auto DecayOnce(HadronDecayMakeSpin& process, G4ParticleDefinition* particle, dou
     };
     G4Track track{dynamic, 0.0, G4ThreeVector{}};
     track.SetTrackStatus(fAlive);
+    // Geant4 11.4's reference-counted handle does not tolerate copying a null
+    // handle; real tracks always carry a touchable.
+    const G4TouchableHandle touchable{new G4TouchableHistory};
+    track.SetTouchableHandle(touchable);
     G4Step step{};
     step.SetStepLength(0.0);
     step.GetPreStepPoint()->SetGlobalTime(0.0);
