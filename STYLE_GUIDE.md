@@ -43,6 +43,7 @@ This guide focuses on aspects that `.clang-format` doesn't or cannot handle, inc
     - [Attribute and Specifier Ordering](#attribute-and-specifier-ordering)
   - [Member Constant and Variable Declaration](#member-constant-and-variable-declaration)
     - [Declaration Order](#declaration-order)
+    - [Comments](#comments)
   - [Function Declaration](#function-declaration)
     - [Parameters](#parameters)
     - [Template](#template)
@@ -644,6 +645,9 @@ Sort constant or variable attribute and specifiers by:
 - Group related constants or variables together
 - Order constants or variables by logical relationship, not by type
 - Consider cache locality for frequently accessed members variables
+
+### Comments
+- Do not use a standalone comment line for a member variable or constant; use a trailing `///<` comment on the declaration line when a description is needed.
 
 ## Function Declaration
 
@@ -1571,6 +1575,7 @@ public:
 - [ ] Use `//` for implementation comments
 - [ ] Add `@brief`, `@param`, `@return` tags for documentation
 - [ ] Document parameters, return values, and exceptions
+- [ ] Do not use standalone comment lines for member variables or constants
 - [ ] Use section dividers with multiple slashes for organization if necessary
 
 ### Error Handling

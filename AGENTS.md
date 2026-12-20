@@ -56,7 +56,7 @@ Namespace root is `Mustard::`, mirroring `src/Mustard/` directory names: `Mustar
 
 - **Language and compilers:** C++20, no compiler extensions (`CMAKE_CXX_EXTENSIONS OFF`); GCC ≥ 13, Clang ≥ 19, IntelLLVM ≥ 2025, MSVC ≥ 19.50 enforced in `CMakeLists.txt`.
 - **Build:** CMake ≥ 3.25 + Ninja (or Make); build type defaults to `Release`.
-- **System, no fallback:** ROOT ≥ 6.36 (`Core Imt MathCore Hist Tree ROOTDataFrame ROOTNTuple RIO`), Geant4 ≥ 11.0 (`ui_all gdml`, plus `vis_all`/`static` per options), MPI ≥ 4.1.
+- **System, no fallback:** ROOT ≥ 6.36 (`Core Imt MathCore Hist Tree ROOTDataFrame ROOTNTuple RIO`), Geant4 ≥ 11.2 (`ui_all gdml`, plus `vis_all`/`static` per options), MPI ≥ 4.1.
 - **Optional system libraries (auto-detected, silent fallback):** backward-cpp 2.0.0 picks its stack walker (`BACKWARD_UNWINDER`: libunwind → unwind → backtrace on Linux) and its symbolizer (`BACKWARD_SYMBOLIZER`: libdw → libbfd → libdwarf → `backtrace_symbols`) from preference lists, probing each candidate by compiling and linking, so an installed but unusable library is skipped. Only libunwind gives exact stack traces from signal handlers; without libdw/libbfd/libdwarf traces lose file/line. `MUSTARD_USE_LIBUNWIND` (default `ON`) keeps libunwind in the walker list. The configure log prints `-- Backward: stack unwinder = ...` and `-- Backward: stack symbolizer = ...`.
 - **CPM source fallback** (cached in `.cache/cpm`): Eigen 5.0 (+ `unsupported`), mp1, muc, fmt 12.2, yaml-cpp 0.9, argparse, envparse, gtl, Microsoft.GSL, backward-cpp, indicators, mimalloc, FFTW.
 

@@ -40,10 +40,9 @@ namespace Mustard::Geant4X::inline Physics {
 ///
 /// The installer is deliberately independent of the physics list: absent
 /// particles are skipped with a warning, and a post-install check warns about
-/// residual live-table issues on an unvalidated physics list instead of
-/// failing closed. Missing expected states, live-table issues and a Geant4
-/// version difference (reported only at informative verbosity) are warnings;
-/// corrupted table data is still fatal.
+/// issues in the installed replacement tables instead of failing closed.
+/// Missing expected states and installed-table issues are warnings; corrupted
+/// table data is still fatal.
 ///
 /// Ownership is raw and non-owning. Both the captured original tables and the
 /// replacement tables are retained for the process lifetime; the installer
@@ -74,15 +73,6 @@ public:
     auto Version() const -> void;
 
 private:
-    auto Apply() -> void;
-    auto Restore() -> void;
-    auto CheckAndWarn() -> void;
-
-    static auto BuildTable(const G4ParticleDefinition& parent, const StateData& state, std::span<const ChannelData> channels,
-                           bool shortLived, bool fixedG4Table, std::string& skipReason) -> G4DecayTable*;
-    static auto DecayChannelAllowed(const G4VDecayChannel& channel) -> bool;
-    static auto CompileTimeG4Version() -> std::string;
-
     struct TableCheck {
         double sumBR{};
         bool anyOpenNominal{};
@@ -95,6 +85,8 @@ private:
         int totalTables{};
         int hadronTables{};
         int shortLivedTables{};
+        int installedTables{};
+        int installedHadronTables{};
         int emptyTables{};
         int zeroBRTables{};
         int noOpenNominal{};
@@ -103,10 +95,6 @@ private:
         int unknownClasses{};
     };
 
-    static auto CheckLiveTable(const G4ParticleDefinition& particle, const G4DecayTable& table) -> TableCheck;
-    static auto CheckLiveTables() -> CheckResult;
-
-private:
     struct AppliedTable {
         G4ParticleDefinition* particle;
         G4DecayTable* original;
@@ -119,6 +107,17 @@ private:
         std::string name;
         std::string reason;
     };
+
+    auto Apply() -> void;
+    auto Restore() -> void;
+    auto CheckLiveTables() const -> CheckResult;
+    auto CheckAndWarn() -> void;
+
+    static auto BuildTable(const G4ParticleDefinition& parent, const StateData& state, std::span<const ChannelData> channels,
+                           bool shortLived, bool fixedG4Table, std::string& skipReason) -> G4DecayTable*;
+    static auto DecayChannelAllowed(const G4VDecayChannel& channel) -> bool;
+    static auto CompileTimeG4Version() -> std::string;
+    static auto CheckLiveTable(const G4ParticleDefinition& particle, const G4DecayTable& table) -> TableCheck;
 
 private:
     bool fEnabled;

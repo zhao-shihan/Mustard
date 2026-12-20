@@ -44,7 +44,7 @@ Mustard requires the following external libraries to be installed on your system
 | Library                                    | Min version | Remarks                       |
 | :----------------------------------------- | :---------- | :---------------------------- |
 | [**Eigen3**](https://eigen.tuxfamily.org/) | 5.0.0       | Requires unsupported module   |
-| [**Geant4**](https://geant4.org/)          | 11.0.0      | Requires GDML module          |
+| [**Geant4**](https://geant4.org/)          | 11.2.0      | Requires GDML module          |
 | [**ROOT**](https://root.cern/)             | 6.36.00     |                               |
 | [**MPI**](https://www.mpi-forum.org/)      | 4.1         | MPICH, OpenMPI, or equivalent |
 
