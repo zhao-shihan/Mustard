@@ -332,6 +332,77 @@ auto HadronDecayInstaller::Restore() -> void {
     fCheckValid = false;
 }
 
+auto HadronDecayInstaller::CheckLiveTables() const -> CheckResult {
+    CheckResult result{};
+    const auto particleTable{G4ParticleTable::GetParticleTable()};
+    if (particleTable == nullptr) {
+        return result;
+    }
+    const auto iterator{particleTable->GetIterator()};
+    if (iterator == nullptr) {
+        return result;
+    }
+    iterator->reset();
+    while ((*iterator)()) {
+        const auto particle{iterator->value()};
+        if (particle == nullptr) {
+            continue;
+        }
+        const auto table{particle->GetDecayTable()};
+        if (table == nullptr) {
+            continue;
+        }
+        ++result.totalTables;
+        const std::string_view particleType{particle->GetParticleType()};
+        if (particleType != "meson" and particleType != "baryon") {
+            continue;
+        }
+        ++result.hadronTables;
+        if (particle->IsShortLived()) {
+            ++result.shortLivedTables;
+        }
+    }
+
+    // Report issues only for the replacement tables installed by this
+    // installer; unrelated live G4-default tables belong to the physics list.
+    for (auto&& entry : std::as_const(fApplied)) {
+        const auto table{entry.replacement};
+        if (table == nullptr) {
+            continue;
+        }
+        ++result.installedTables;
+        const std::string_view particleType{entry.particle->GetParticleType()};
+        if (particleType == "meson" or particleType == "baryon") {
+            ++result.installedHadronTables;
+        }
+        const auto entries{table->entries()};
+        if (entries == 0) {
+            ++result.emptyTables;
+            ++result.zeroBRTables;
+            ++result.noOpenNominal;
+            ++result.noOpenFloor;
+            continue;
+        }
+        const auto check{CheckLiveTable(*entry.particle, *table)};
+        if (check.sumBR <= 0.0) {
+            ++result.zeroBRTables;
+        }
+        if (not check.anyOpenNominal) {
+            ++result.noOpenNominal;
+        }
+        if (not check.anyOpenFloor) {
+            ++result.noOpenFloor;
+        }
+        if (check.shortLivedLimitViolation) {
+            ++result.shortLivedLimitViolations;
+        }
+        if (check.unknownClass) {
+            ++result.unknownClasses;
+        }
+    }
+    return result;
+}
+
 auto HadronDecayInstaller::CheckAndWarn() -> void {
     fCheck = CheckLiveTables();
     fCheckValid = true;
@@ -353,7 +424,7 @@ auto HadronDecayInstaller::CheckAndWarn() -> void {
             "Post-install check of {} installed decay tables ({} hadron) found {} no-open at nominal mass, "
             "{} no-open at the dynamic floor, {} short-lived limit violation(s), and {} unknown-class table(s); "
             "the installed tables are not fail-closed.",
-            fCheck.installedTables, fCheck.installedHadron, fCheck.noOpenNominal, fCheck.noOpenFloor,
+            fCheck.installedTables, fCheck.installedHadronTables, fCheck.noOpenNominal, fCheck.noOpenFloor,
             fCheck.shortLivedLimitViolations, fCheck.unknownClasses));
     }
 }
@@ -529,77 +600,6 @@ auto HadronDecayInstaller::CheckLiveTable(const G4ParticleDefinition& particle, 
         }
         if (channel->GetBR() > 0 and channel->IsOKWithParentMass(floorMass)) {
             result.anyOpenFloor = true;
-        }
-    }
-    return result;
-}
-
-auto HadronDecayInstaller::CheckLiveTables() -> CheckResult {
-    CheckResult result;
-    const auto particleTable{G4ParticleTable::GetParticleTable()};
-    if (particleTable == nullptr) {
-        return result;
-    }
-    const auto iterator{particleTable->GetIterator()};
-    if (iterator == nullptr) {
-        return result;
-    }
-    iterator->reset();
-    while ((*iterator)()) {
-        const auto particle{iterator->value()};
-        if (particle == nullptr) {
-            continue;
-        }
-        const auto table{particle->GetDecayTable()};
-        if (table == nullptr) {
-            continue;
-        }
-        ++result.totalTables;
-        const std::string_view particleType{particle->GetParticleType()};
-        if (particleType != "meson" and particleType != "baryon") {
-            continue;
-        }
-        ++result.hadronTables;
-        if (particle->IsShortLived()) {
-            ++result.shortLivedTables;
-        }
-    }
-    // Issue checks are limited to the replacement tables installed by this
-    // installer; unrelated live G4-default tables belong to the physics list
-    // and must not trigger warnings here.
-    for (auto&& entry : std::as_const(fApplied)) {
-        const auto table{entry.replacement};
-        if (table == nullptr) {
-            continue;
-        }
-        ++result.installedTables;
-        const std::string_view particleType{entry.particle->GetParticleType()};
-        if (particleType == "meson" or particleType == "baryon") {
-            ++result.installedHadron;
-        }
-        const auto entries{table->entries()};
-        if (entries == 0) {
-            ++result.emptyTables;
-            ++result.zeroBRTables;
-            ++result.noOpenNominal;
-            ++result.noOpenFloor;
-            continue;
-        }
-        const auto check{CheckLiveTable(*entry.particle, *table)};
-        if (check.sumBR <= 0.0) {
-            ++result.zeroBRTables;
-        }
-        if (not check.anyOpenNominal) {
-            ++result.noOpenNominal;
-        }
-        if (not check.anyOpenFloor) {
-            ++result.noOpenFloor;
-        }
-        if (check.shortLivedLimitViolation) {
-            ++result.shortLivedLimitViolations;
-        }
-        if (check.unknownClass) {
-            ++result.unknownClasses;
         }
     }
     return result;
