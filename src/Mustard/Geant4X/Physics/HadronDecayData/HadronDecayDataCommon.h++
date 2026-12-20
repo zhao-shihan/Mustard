@@ -74,7 +74,9 @@ struct StateData {
 /// daughter limit for short-lived particles.  A short-lived phase-space
 /// channel obeys min(ShortLivedDecayMaxDaughters(), PhaseSpaceMaxDaughters()).
 /// DynamicMassFloorFactor() scales the parent width in the dynamic
-/// opening-mass floor.
+/// opening-mass floor and equals the G4VDecayChannel rangeMass.
+/// DynamicMassRelativeWidthThreshold() is the relative daughter-width threshold
+/// used to decide whether a phase-space channel has a broad daughter.
 class HadronDecayDataCommon {
 public:
     /// @brief Returns the phase-space maximum daughter count.
@@ -83,6 +85,8 @@ public:
     static constexpr auto ShortLivedDecayMaxDaughters() -> auto { return fgShortLivedDecayMaxDaughters; }
     /// @brief Returns the dynamic-mass floor factor applied to the parent width.
     static constexpr auto DynamicMassFloorFactor() -> auto { return fgDynamicMassFloorFactor; }
+    /// @brief Returns the relative daughter-width threshold for broad-daughter sampling.
+    static constexpr auto DynamicMassRelativeWidthThreshold() -> auto { return fgDynamicMassRelativeWidthThreshold; }
     /// @brief Returns the PDG edition of the source tables.
     static constexpr auto PDGEdition() -> auto { return fgPDGEdition; }
     /// @brief Returns the Geant4 version for which the tables were validated.
@@ -92,11 +96,13 @@ private:
     static constexpr int fgPhaseSpaceMaxDaughters{12};
     static constexpr int fgShortLivedDecayMaxDaughters{4};
     static constexpr double fgDynamicMassFloorFactor{2.5};
+    static constexpr double fgDynamicMassRelativeWidthThreshold{0.001};
     static constexpr std::string_view fgPDGEdition{"2026"};
     static constexpr std::string_view fgG4Version{"11.5.0"};
 };
 
 static_assert(HadronDecayDataCommon::ShortLivedDecayMaxDaughters() <= HadronDecayDataCommon::PhaseSpaceMaxDaughters());
 static_assert(HadronDecayDataCommon::DynamicMassFloorFactor() > 0.0);
+static_assert(HadronDecayDataCommon::DynamicMassRelativeWidthThreshold() > 0.0);
 
 } // namespace Mustard::Geant4X::inline Physics::inline HadronDecayData

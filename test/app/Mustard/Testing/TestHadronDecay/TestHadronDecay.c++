@@ -65,6 +65,8 @@
 #include "G4VModularPhysicsList.hh"
 #include "G4VParticleChange.hh"
 
+#include "muc/numeric"
+
 #include "fmt/format.h"
 
 #include <algorithm>
@@ -78,6 +80,7 @@
 #include <source_location>
 #include <span>
 #include <sstream>
+#include <stdexcept>
 #include <string>
 #include <string_view>
 #include <unordered_map>
@@ -132,24 +135,43 @@ public:
         return false;
     }
     auto Entries() const -> const auto& { return fEntries; }
+    auto Clear() -> void { fEntries.clear(); }
 
 private:
     std::vector<Entry> fEntries;
 };
 
+/// @brief RAII guard that installs a WarningRecorder as the Geant4 exception
+///        handler and restores the previous handler on scope exit.
+/// @note The G4VExceptionHandler base constructor registers the recorder with
+///       G4StateManager immediately, so the previous handler is captured before
+///       the recorder member is constructed.  This keeps the restored handler
+///       valid after the recorder is destroyed.
+class ScopedExceptionRecorder {
+public:
+    ScopedExceptionRecorder() :
+        fPrevious{G4StateManager::GetStateManager()->GetExceptionHandler()},
+        fRecorder{} {
+        G4StateManager::GetStateManager()->SetExceptionHandler(&fRecorder);
+    }
+    ~ScopedExceptionRecorder() {
+        G4StateManager::GetStateManager()->SetExceptionHandler(fPrevious);
+    }
+    ScopedExceptionRecorder(const ScopedExceptionRecorder&) = delete;
+    auto operator=(const ScopedExceptionRecorder&) -> ScopedExceptionRecorder& = delete;
+
+    auto Entries() const -> const auto& { return fRecorder.Entries(); }
+    auto Clear() -> void { fRecorder.Clear(); }
+
+private:
+    G4VExceptionHandler* fPrevious;
+    WarningRecorder fRecorder;
+};
+
 template<typename AAction>
 auto RecordExceptions(AAction&& action) -> std::vector<WarningRecorder::Entry> {
-    WarningRecorder recorder{};
-    const auto stateManager{G4StateManager::GetStateManager()};
-    const auto previousHandler{stateManager->GetExceptionHandler()};
-    stateManager->SetExceptionHandler(&recorder);
-    try {
-        action();
-    } catch (...) {
-        stateManager->SetExceptionHandler(previousHandler);
-        throw;
-    }
-    stateManager->SetExceptionHandler(previousHandler);
+    ScopedExceptionRecorder recorder{};
+    action();
     return recorder.Entries();
 }
 
@@ -202,7 +224,7 @@ auto SnapshotDecayTables() -> std::unordered_map<std::string, TableSnapshot> {
 
 auto CheckCondition(bool condition, std::string_view message, const std::source_location& location = std::source_location::current()) -> bool {
     if (not condition) {
-        PrintError(fmt::format("Check failed: {}.", message), location);
+        PrintError(fmt::format("Check failed: {}{}", message, message.ends_with('.') ? "" : "."), location);
     }
     return condition;
 }
@@ -286,7 +308,7 @@ auto TargetStateNames() -> std::unordered_set<std::string> {
     return result;
 }
 
-auto FindMissingDaughterCandidate(const std::unordered_set<std::string>& targeted) -> std::optional<MissingDaughterCandidate> {
+auto FindMissingDaughterCandidate() -> std::optional<MissingDaughterCandidate> {
     std::unordered_map<std::string, std::unordered_set<std::string>> daughterParents;
     const auto collect{[&](const auto& states, const auto& channels) {
         const std::span<const ChannelData> channelSpan{channels};
@@ -311,9 +333,6 @@ auto FindMissingDaughterCandidate(const std::unordered_set<std::string>& targete
                     const std::string daughter{channel.daughterName[j]};
                     const auto entry{daughterParents.find(daughter)};
                     if (entry == daughterParents.end() or ssize(entry->second) != 1) {
-                        continue;
-                    }
-                    if (targeted.contains(daughter)) {
                         continue;
                     }
                     if (FindDecayParticle(daughter) == nullptr) {
@@ -416,8 +435,8 @@ auto CheckHeaderTables(const AStates& states, const AChannels& channels, bool ge
             }
         }
     }
-    const auto expectedPrimary{generated ? 4276 : 311};
-    const auto expectedFallback{generated ? 25 : 21};
+    const auto expectedPrimary{generated ? 4829 : 184};
+    const auto expectedFallback{generated ? 37 : 29};
     return CheckCondition(primaryChannels == expectedPrimary and fallbackChannels == expectedFallback,
                           fmt::format("{} header channel type counts are {} primary + {} fallback, expected {} + {}",
                                       generated ? "generated" : "fixed-G4-default", primaryChannels, fallbackChannels, expectedPrimary, expectedFallback));
@@ -649,8 +668,13 @@ auto CheckBreitWignerDistribution(std::string_view testName) -> bool {
 
 auto CheckSyntheticPhaseSpaceDecays(std::string_view testName) -> bool {
     constexpr auto maxDaughters{PhaseSpaceDecayChannel::MaxDaughters()};
-    if (not CheckCondition(maxDaughters == 12,
-                           fmt::format("Unexpected phase-space maximum daughter count {}", maxDaughters))) {
+    if (not CheckCondition(maxDaughters == HadronDecayDataCommon::PhaseSpaceMaxDaughters() and maxDaughters == 12,
+                           fmt::format("Unexpected phase-space maximum daughter count {}; generated header limit is {}",
+                                       maxDaughters, HadronDecayDataCommon::PhaseSpaceMaxDaughters()))) {
+        return false;
+    }
+    if (not CheckCondition(HadronDecayDataCommon::DynamicMassRelativeWidthThreshold() == 1.0e-3,
+                           "Phase-space relative width threshold does not match the Geant4 1e-3 convention")) {
         return false;
     }
     const auto particleTable{G4ParticleTable::GetParticleTable()};
@@ -662,6 +686,24 @@ auto CheckSyntheticPhaseSpaceDecays(std::string_view testName) -> bool {
                            "J/psi is unavailable for synthetic phase-space checks")) {
         return false;
     }
+    PhaseSpaceDecayChannel defaultRangeChannel{
+        parentName, 1.0, {"pi0", "pi0"}
+    };
+    if (not CheckCondition(defaultRangeChannel.GetRangeMass() == HadronDecayDataCommon::DynamicMassFloorFactor(),
+                           fmt::format("Phase-space default range mass {} differs from the generated header dynamic-mass floor factor {}",
+                                       defaultRangeChannel.GetRangeMass(), HadronDecayDataCommon::DynamicMassFloorFactor()))) {
+        return false;
+    }
+    const auto stateManager{G4StateManager::GetStateManager()};
+    if (not CheckCondition(stateManager != nullptr, "Geant4 state manager is unavailable")) {
+        return false;
+    }
+    const auto previousHandler{stateManager->GetExceptionHandler()};
+    const auto handlerRestored{[&] {
+        return CheckCondition(stateManager->GetExceptionHandler() == previousHandler,
+                              "Geant4 exception handler was not restored after exception recording");
+    }};
+    constexpr muc::tolerance<double> endpointTolerance{};
     const auto checkDecay{[&](PhaseSpaceDecayChannel& channel, int expectedDaughters, double parentMass,
                               double* firstDaughterMass = nullptr) -> bool {
         std::unique_ptr<G4DecayProducts> products{channel.DecayIt(parentMass)};
@@ -743,25 +785,44 @@ auto CheckSyntheticPhaseSpaceDecays(std::string_view testName) -> bool {
     // FatalException notification for invalid arguments.  It intentionally does
     // not test the default fatal termination path.
     const auto rejects{[&](int numberOfDaughters) -> bool {
-        WarningRecorder recorder{};
-        const auto stateManager{G4StateManager::GetStateManager()};
-        const auto previousHandler{stateManager->GetExceptionHandler()};
-        stateManager->SetExceptionHandler(&recorder);
-        try {
-            [[maybe_unused]] PhaseSpaceDecayChannel bad{parentName, 1.0,
-                                                        std::span<const std::string_view>{badNames}.first(numberOfDaughters)};
-        } catch (...) {
-            stateManager->SetExceptionHandler(previousHandler);
-            return false;
-        }
-        stateManager->SetExceptionHandler(previousHandler);
+        ScopedExceptionRecorder recorder{};
+        [[maybe_unused]] PhaseSpaceDecayChannel bad{parentName, 1.0,
+                                                    std::span<const std::string_view>{badNames}.first(numberOfDaughters)};
         return recorder.Entries().size() == 1 and recorder.Entries().front().severity == FatalException and
-               recorder.Entries().front().description.find("Expected 2 to 12 daughters") != std::string::npos;
+               recorder.Entries().front().description.find("Expected between 2 and 12 daughters") != std::string::npos;
     }};
     if (not CheckCondition(rejects(1) and rejects(13),
-                           "Phase-space daughter-count validation did not raise fatal Geant4 exceptions for 1 and 13 daughters")) {
+                           "Phase-space daughter-count validation did not raise fatal Geant4 exceptions for 1 and 13 daughters") or
+        not handlerRestored()) {
         return false;
     }
+    // Nested recording must restore the outer recorder; an exception thrown by
+    // the recorded action must restore the previous handler before propagating.
+    int nestedInnerEntries{};
+    bool nestedOuterRestored{};
+    const auto nestedOuterEntries{RecordExceptions([&] {
+        const auto outerHandler{stateManager->GetExceptionHandler()};
+        const auto innerEntries{RecordExceptions([&] {
+            [[maybe_unused]] PhaseSpaceDecayChannel bad{parentName, 1.0, {"pi0"}};
+        })};
+        nestedInnerEntries = static_cast<int>(innerEntries.size());
+        nestedOuterRestored = stateManager->GetExceptionHandler() == outerHandler;
+    })};
+    bool thrownActionCaught{};
+    try {
+        [[maybe_unused]] const auto entries{RecordExceptions([] {
+            Throw<std::runtime_error>("Expected exception from a recorded action.");
+        })};
+    } catch (const std::runtime_error&) {
+        thrownActionCaught = true;
+    }
+    if (not CheckCondition(nestedOuterEntries.empty() and nestedInnerEntries == 1 and nestedOuterRestored,
+                           "Nested exception recording did not restore the outer handler") or
+        not CheckCondition(thrownActionCaught, "RecordExceptions did not propagate an exception from the recorded action") or
+        not handlerRestored()) {
+        return false;
+    }
+    Mustard::MasterPrintLn("{}: G4 exception handler restoration verified for nested and throwing recordings.", testName);
 
     PhaseSpaceDecayChannel gammaGamma{
         parentName, 1.0, {"gamma", "gamma"}
@@ -837,7 +898,7 @@ auto CheckSyntheticPhaseSpaceDecays(std::string_view testName) -> bool {
     }
     Mustard::MasterPrintLn("{}: negative parent mass selects nominal mass in DecayIt.", testName);
 
-    std::unique_ptr<G4DecayProducts> closedProducts;
+    std::unique_ptr<G4DecayProducts> closedProducts{};
     const auto closedEntries{RecordExceptions([&] {
         closedProducts.reset(twoPion.DecayIt(twoPionSumMass - 1.0));
     })};
@@ -909,7 +970,169 @@ auto CheckSyntheticPhaseSpaceDecays(std::string_view testName) -> bool {
         return false;
     }
     Mustard::MasterPrintLn("{}: invalid decay range mass raises a fatal exception.", testName);
-    return true;
+
+    const auto checkBroadThresholdBoundary{[&](PhaseSpaceDecayChannel& channel, int expectedDaughters) -> bool {
+        double sumMass{};
+        for (int i{}; i < expectedDaughters; ++i) {
+            const auto daughter{channel.GetDaughter(i)};
+            if (not CheckCondition(daughter != nullptr, "Broad-threshold channel has a null daughter")) {
+                return false;
+            }
+            sumMass += daughter->GetPDGMass();
+        }
+        const auto toleranceAtSum{endpointTolerance.at(sumMass, sumMass)};
+        const std::array<double, 3> parentMasses{sumMass - 0.5 * toleranceAtSum, sumMass, sumMass + 0.5 * toleranceAtSum};
+        for (auto&& parentMass : std::as_const(parentMasses)) {
+            if (not CheckCondition(channel.IsOKWithParentMass(parentMass),
+                                   fmt::format("Broad {}-body channel is not open at mass {:.17g} near nominal threshold {:.17g}",
+                                               expectedDaughters, parentMass, sumMass))) {
+                return false;
+            }
+            std::unique_ptr<G4DecayProducts> products{};
+            const auto entries{RecordExceptions([&] {
+                products.reset(channel.DecayIt(parentMass));
+            })};
+            if (not CheckCondition(entries.empty() and products != nullptr and products->entries() == expectedDaughters,
+                                   fmt::format("Broad {}-body channel failed at mass {:.17g} near nominal threshold {:.17g}",
+                                               expectedDaughters, parentMass, sumMass))) {
+                return false;
+            }
+            G4LorentzVector sum{};
+            for (int i{}; i < products->entries(); ++i) {
+                sum += (*products)[i]->Get4Momentum();
+            }
+            const auto tolerance{1.0e-7 * std::max(1.0, parentMass)};
+            if (not CheckCondition(std::abs(sum.e() - parentMass) <= tolerance and sum.vect().mag() <= tolerance,
+                                   fmt::format("Broad {}-body channel violates 4-momentum conservation at mass {:.17g}: E={} |p|={}",
+                                               expectedDaughters, parentMass, sum.e(), sum.vect().mag()))) {
+                return false;
+            }
+        }
+        return true;
+    }};
+    if (not checkBroadThresholdBoundary(twoBodyBroad, 2) or
+        not checkBroadThresholdBoundary(fiveBodyBroad, 5)) {
+        return false;
+    }
+    Mustard::MasterPrintLn("{}: broad 2- and 5-body channels remain open and conserve 4-momentum at the nominal threshold.", testName);
+
+    const auto checkEndpointWindow{[&](PhaseSpaceDecayChannel& channel, int expectedDaughters, std::string_view label) -> bool {
+        double sumMass{};
+        for (int i{}; i < expectedDaughters; ++i) {
+            const auto daughter{channel.GetDaughter(i)};
+            if (not CheckCondition(daughter != nullptr, "Endpoint-window channel has a null daughter")) {
+                return false;
+            }
+            sumMass += daughter->GetPDGMass();
+        }
+        const auto toleranceAtSum{endpointTolerance.at(sumMass, sumMass)};
+        const auto exactMass{sumMass};
+        const auto insideMass{sumMass + 0.5 * toleranceAtSum};
+        const auto wideInsideMass{sumMass + 1.0e-12 * std::max(1.0, sumMass)};
+        const auto outsideMass{sumMass + 2.0 * toleranceAtSum};
+        const auto belowMass{sumMass - 0.5 * toleranceAtSum};
+        const auto checkEndpoint{[&](double parentMass) -> bool {
+            std::unique_ptr<G4DecayProducts> products{};
+            const auto entries{RecordExceptions([&] {
+                products.reset(channel.DecayIt(parentMass));
+            })};
+            if (not CheckCondition(entries.empty(),
+                                   fmt::format("{} endpoint DecayIt at mass {:.17g} emitted an unexpected warning or exception",
+                                               label, parentMass))) {
+                return false;
+            }
+            if (not CheckCondition(products != nullptr and products->entries() == expectedDaughters,
+                                   fmt::format("{} endpoint DecayIt at mass {:.17g} returned {} products, expected {}",
+                                               label, parentMass, products == nullptr ? -1 : products->entries(), expectedDaughters))) {
+                return false;
+            }
+            G4LorentzVector sum{};
+            double maxMomentum{};
+            for (int i{}; i < products->entries(); ++i) {
+                sum += (*products)[i]->Get4Momentum();
+                maxMomentum = std::max(maxMomentum, (*products)[i]->GetMomentum().mag());
+            }
+            const auto tolerance{endpointTolerance.at(parentMass, sumMass)};
+            const auto residual{parentMass - sum.e()};
+            return CheckCondition(maxMomentum == 0.0 and sum.vect().mag() == 0.0 and
+                                      std::abs(sum.e() - sumMass) <= 1.0e-12 * std::max(1.0, sumMass) and
+                                      residual >= 0.0 and residual <= tolerance and
+                                      std::abs(residual - (parentMass - sumMass)) <= 1.0e-12 * std::max(1.0, parentMass),
+                                  fmt::format("{} endpoint DecayIt at mass {:.17g} is inconsistent: E={} |p|={} maxP={} residual={} tolerance={} sum={}",
+                                              label, parentMass, sum.e(), sum.vect().mag(), maxMomentum, residual, tolerance, sumMass));
+        }};
+        const auto checkGenerated{[&](double parentMass) -> bool {
+            std::unique_ptr<G4DecayProducts> products{};
+            const auto entries{RecordExceptions([&] {
+                products.reset(channel.DecayIt(parentMass));
+            })};
+            if (not CheckCondition(entries.empty(),
+                                   fmt::format("{} generated DecayIt at mass {:.17g} emitted an unexpected warning or exception",
+                                               label, parentMass))) {
+                return false;
+            }
+            if (not CheckCondition(products != nullptr and products->entries() == expectedDaughters,
+                                   fmt::format("{} generated DecayIt at mass {:.17g} returned {} products, expected {}",
+                                               label, parentMass, products == nullptr ? -1 : products->entries(), expectedDaughters))) {
+                return false;
+            }
+            G4LorentzVector sum{};
+            double maxMomentum{};
+            for (int i{}; i < products->entries(); ++i) {
+                sum += (*products)[i]->Get4Momentum();
+                maxMomentum = std::max(maxMomentum, (*products)[i]->GetMomentum().mag());
+            }
+            const auto tolerance{1.0e-9 * std::max(1.0, parentMass)};
+            return CheckCondition(maxMomentum > 0.0,
+                                  fmt::format("{} outside-window DecayIt at mass {:.17g} returned zero-momentum endpoint products",
+                                              label, parentMass)) and
+                   CheckCondition(std::abs(sum.e() - parentMass) <= tolerance and sum.vect().mag() <= tolerance,
+                                  fmt::format("{} outside-window DecayIt at mass {:.17g} violates 4-momentum conservation: E={} |p|={}",
+                                              label, parentMass, sum.e(), sum.vect().mag()));
+        }};
+        if (not CheckCondition(not channel.IsOKWithParentMass(belowMass) and channel.IsOKWithParentMass(exactMass) and
+                                   channel.IsOKWithParentMass(insideMass) and channel.IsOKWithParentMass(wideInsideMass) and
+                                   channel.IsOKWithParentMass(outsideMass),
+                               fmt::format("{} endpoint open predicate is wrong at the threshold boundaries", label))) {
+            return false;
+        }
+        std::unique_ptr<G4DecayProducts> belowProducts{};
+        const auto belowEntries{RecordExceptions([&] {
+            belowProducts.reset(channel.DecayIt(belowMass));
+        })};
+        if (not CheckCondition(belowProducts != nullptr and belowProducts->entries() == 0 and
+                                   belowEntries.size() == 1 and belowEntries.front().severity == JustWarning and
+                                   belowEntries.front().description.find("Cannot generate") != std::string::npos,
+                               fmt::format("{} below-threshold DecayIt did not warn and return empty products", label))) {
+            return false;
+        }
+        // The tiny offset above sum is much larger than the absolute epsilon yet
+        // still inside the sqrt-epsilon endpoint window; the below-sum case is closed.
+        return checkEndpoint(exactMass) and
+               checkEndpoint(insideMass) and
+               checkEndpoint(wideInsideMass) and
+               checkGenerated(outsideMass);
+    }};
+    PhaseSpaceDecayChannel endpointTwoBody{
+        parentName, 1.0, {"pi0", "pi0"}
+    };
+    PhaseSpaceDecayChannel endpointThreeBody{
+        parentName, 1.0, {"pi0", "pi0", "pi0"}
+    };
+    PhaseSpaceDecayChannel endpointFourBody{
+        parentName, 1.0, {"pi+", "pi0", "pi0", "pi0"}
+    };
+    PhaseSpaceDecayChannel endpointFiveBody{
+        parentName, 1.0, {"pi0", "pi0", "pi0", "pi0", "pi0"}
+    };
+    if (not checkEndpointWindow(endpointTwoBody, 2, "2-body") or
+        not checkEndpointWindow(endpointThreeBody, 3, "3-body") or
+        not checkEndpointWindow(endpointFourBody, 4, "4-body") or
+        not checkEndpointWindow(endpointFiveBody, 5, "5-body")) {
+        return false;
+    }
+    Mustard::MasterPrintLn("{}: no-width endpoint window is one-sided and sqrt-epsilon wide for 2..5-body channels.", testName);
+    return handlerRestored();
 }
 
 auto CheckInstalledPhaseSpaceDecays(std::string_view testName) -> bool {
@@ -921,96 +1144,534 @@ auto CheckInstalledPhaseSpaceDecays(std::string_view testName) -> bool {
     if (not CheckCondition(iterator != nullptr, "Particle iterator is unavailable")) {
         return false;
     }
-    constexpr int expectedPhaseSpaceChannels{4614}; // 4282 generated + 332 fixed.
+    const auto stateManager{G4StateManager::GetStateManager()};
+    if (not CheckCondition(stateManager != nullptr, "Geant4 state manager is unavailable")) {
+        return false;
+    }
+    const auto previousHandler{stateManager->GetExceptionHandler()};
+    constexpr int expectedPhaseSpaceChannels{5060}; // 4847 generated + 213 fixed.
+    constexpr int expectedThresholdChannels{3071};
+    constexpr int expectedThresholdDecays{2 * expectedThresholdChannels};
+    constexpr std::array<int, PhaseSpaceDecayChannel::MaxDaughters() + 1> expectedThresholdChannelsByDaughterCount{
+        0, 0, 1511, 846, 483, 197, 26, 7, 0, 1, 0, 0, 0};
     const auto dynamicMassFloorFactor{HadronDecayDataCommon::DynamicMassFloorFactor()};
+    const auto dynamicMassRelativeWidthThreshold{HadronDecayDataCommon::DynamicMassRelativeWidthThreshold()};
+    constexpr muc::tolerance<double> endpointTolerance{};
     int checked{};
     int failures{};
+    int nominalWarningChannels{};
     int floorChecked{};
     int floorMultiBodyChecked{};
     int floorFailures{};
-    iterator->reset();
-    while ((*iterator)()) {
-        const G4ParticleDefinition* particle{iterator->value()};
-        if (particle == nullptr or particle->GetDecayTable() == nullptr) {
-            continue;
-        }
-        const auto table{particle->GetDecayTable()};
-        const double nominalMass{particle->GetPDGMass()};
-        const double floor{std::max(0.0, nominalMass - dynamicMassFloorFactor * particle->GetPDGWidth())};
-        for (int i{}; i < table->entries(); ++i) {
-            const auto channel{table->GetDecayChannel(i)};
-            if (dynamic_cast<const PhaseSpaceDecayChannel*>(channel) == nullptr) {
+    int floorWarningChannels{};
+    int thresholdChannels{};
+    int thresholdDecays{};
+    int thresholdFailures{};
+    int unresolvedDaughters{};
+    int rangeMassMismatches{};
+    std::array<int, PhaseSpaceDecayChannel::MaxDaughters() + 1> thresholdChannelsByDaughterCount{};
+    {
+        ScopedExceptionRecorder recorder{};
+        iterator->reset();
+        while ((*iterator)()) {
+            const G4ParticleDefinition* particle{iterator->value()};
+            if (particle == nullptr or particle->GetDecayTable() == nullptr) {
                 continue;
             }
-            ++checked;
-            std::unique_ptr<G4DecayProducts> products{channel->DecayIt(nominalMass)};
-            const bool ok{products != nullptr and products->entries() == channel->GetNumberOfDaughters()};
-            if (ok) {
-                G4LorentzVector sum{};
-                for (int j{}; j < products->entries(); ++j) {
-                    sum += (*products)[j]->Get4Momentum();
+            const auto table{particle->GetDecayTable()};
+            const double nominalMass{particle->GetPDGMass()};
+            const double floor{std::max(0.0, nominalMass - dynamicMassFloorFactor * particle->GetPDGWidth())};
+            for (int i{}; i < table->entries(); ++i) {
+                const auto channel{table->GetDecayChannel(i)};
+                if (dynamic_cast<const PhaseSpaceDecayChannel*>(channel) == nullptr) {
+                    continue;
                 }
-                if (std::abs(sum.e() - nominalMass) > 1.0e-7 * nominalMass or
-                    sum.vect().mag() > 1.0e-7 * nominalMass) {
-                    if (failures < 5) {
-                        Mustard::MasterPrintLn("{}: 4-momentum conservation failed for '{}' channel {}.",
-                                               testName, particle->GetParticleName(), i);
-                    }
-                    ++failures;
+                const auto daughterCount{channel->GetNumberOfDaughters()};
+                ++checked;
+                if (channel->GetRangeMass() != dynamicMassFloorFactor) {
+                    ++rangeMassMismatches;
                 }
-            } else {
-                if (failures < 5) {
-                    Mustard::MasterPrintLn("{}: channel {} of '{}' produced {} products at nominal mass, expected {}.",
-                                           testName, i, particle->GetParticleName(),
-                                           products == nullptr ? -1 : products->entries(), channel->GetNumberOfDaughters());
+                recorder.Clear();
+                std::unique_ptr<G4DecayProducts> products{channel->DecayIt(nominalMass)};
+                const auto& nominalEntries{recorder.Entries()};
+                if (not nominalEntries.empty()) {
+                    ++nominalWarningChannels;
                 }
-                ++failures;
-            }
-            if (channel->IsOKWithParentMass(floor)) {
-                ++floorChecked;
-                if (channel->GetNumberOfDaughters() >= 3) {
-                    ++floorMultiBodyChecked;
-                }
-                std::unique_ptr<G4DecayProducts> floorProducts{channel->DecayIt(floor)};
-                bool floorOk{floorProducts != nullptr and floorProducts->entries() == channel->GetNumberOfDaughters()};
-                if (floorOk) {
+                bool ok{nominalEntries.empty() and products != nullptr and products->entries() == daughterCount};
+                if (ok) {
                     G4LorentzVector sum{};
-                    for (int j{}; j < floorProducts->entries(); ++j) {
-                        sum += (*floorProducts)[j]->Get4Momentum();
+                    for (int j{}; j < products->entries(); ++j) {
+                        sum += (*products)[j]->Get4Momentum();
                     }
-                    const auto tolerance{1.0e-7 * std::max(1.0, floor)};
-                    if (std::abs(sum.e() - floor) > tolerance or sum.vect().mag() > tolerance) {
-                        if (floorFailures < 5) {
-                            Mustard::MasterPrintLn("{}: 4-momentum conservation failed for '{}' channel {} at the dynamic floor.",
+                    if (std::abs(sum.e() - nominalMass) > 1.0e-7 * nominalMass or
+                        sum.vect().mag() > 1.0e-7 * nominalMass) {
+                        if (failures < 5) {
+                            Mustard::MasterPrintLn("{}: 4-momentum conservation failed for '{}' channel {}.",
                                                    testName, particle->GetParticleName(), i);
                         }
-                        floorOk = false;
+                        ok = false;
                     }
-                } else if (floorFailures < 5) {
-                    Mustard::MasterPrintLn("{}: channel {} of '{}' produced {} products at the dynamic floor, expected {}.",
-                                           testName, i, particle->GetParticleName(),
-                                           floorProducts == nullptr ? -1 : floorProducts->entries(), channel->GetNumberOfDaughters());
+                } else if (failures < 5) {
+                    if (not nominalEntries.empty()) {
+                        Mustard::MasterPrintLn("{}: channel {} of '{}' emitted a warning at nominal mass: {}.",
+                                               testName, i, particle->GetParticleName(), nominalEntries.front().description);
+                    } else {
+                        Mustard::MasterPrintLn("{}: channel {} of '{}' produced {} products at nominal mass, expected {}.",
+                                               testName, i, particle->GetParticleName(),
+                                               products == nullptr ? -1 : products->entries(), daughterCount);
+                    }
                 }
-                if (not floorOk) {
-                    ++floorFailures;
+                if (not ok) {
+                    ++failures;
+                }
+                if (channel->IsOKWithParentMass(floor)) {
+                    ++floorChecked;
+                    if (daughterCount >= 3) {
+                        ++floorMultiBodyChecked;
+                    }
+                    recorder.Clear();
+                    std::unique_ptr<G4DecayProducts> floorProducts{channel->DecayIt(floor)};
+                    const auto& floorEntries{recorder.Entries()};
+                    if (not floorEntries.empty()) {
+                        ++floorWarningChannels;
+                    }
+                    bool floorOk{floorEntries.empty() and floorProducts != nullptr and floorProducts->entries() == daughterCount};
+                    if (floorOk) {
+                        G4LorentzVector sum{};
+                        for (int j{}; j < floorProducts->entries(); ++j) {
+                            sum += (*floorProducts)[j]->Get4Momentum();
+                        }
+                        const auto tolerance{1.0e-7 * std::max(1.0, floor)};
+                        if (std::abs(sum.e() - floor) > tolerance or sum.vect().mag() > tolerance) {
+                            if (floorFailures < 5) {
+                                Mustard::MasterPrintLn("{}: 4-momentum conservation failed for '{}' channel {} at the dynamic floor.",
+                                                       testName, particle->GetParticleName(), i);
+                            }
+                            floorOk = false;
+                        }
+                    } else if (floorFailures < 5) {
+                        if (not floorEntries.empty()) {
+                            Mustard::MasterPrintLn("{}: channel {} of '{}' emitted a warning at the dynamic floor: {}.",
+                                                   testName, i, particle->GetParticleName(), floorEntries.front().description);
+                        } else {
+                            Mustard::MasterPrintLn("{}: channel {} of '{}' produced {} products at the dynamic floor, expected {}.",
+                                                   testName, i, particle->GetParticleName(),
+                                                   floorProducts == nullptr ? -1 : floorProducts->entries(), daughterCount);
+                        }
+                    }
+                    if (not floorOk) {
+                        ++floorFailures;
+                    }
+                }
+                double sumNominal{};
+                bool withWidth{};
+                bool daughtersResolved{true};
+                for (int j{}; j < daughterCount; ++j) {
+                    const auto daughter{channel->GetDaughter(j)};
+                    if (daughter == nullptr) {
+                        daughtersResolved = false;
+                        break;
+                    }
+                    sumNominal += daughter->GetPDGMass();
+                    withWidth = withWidth or daughter->GetPDGWidth() > dynamicMassRelativeWidthThreshold * daughter->GetPDGMass();
+                }
+                if (not daughtersResolved) {
+                    ++unresolvedDaughters;
+                    continue;
+                }
+                if (withWidth or not channel->IsOKWithParentMass(sumNominal)) {
+                    continue;
+                }
+                ++thresholdChannels;
+                ++thresholdChannelsByDaughterCount[daughterCount];
+                const auto toleranceAtSum{endpointTolerance.at(sumNominal, sumNominal)};
+                const std::array<double, 2> parentMasses{sumNominal, sumNominal + 0.5 * toleranceAtSum};
+                for (int pass{}; pass < ssize(parentMasses); ++pass) {
+                    const auto parentMass{parentMasses[pass]};
+                    recorder.Clear();
+                    std::unique_ptr<G4DecayProducts> thresholdProducts{channel->DecayIt(parentMass)};
+                    const auto& entries{recorder.Entries()};
+                    ++thresholdDecays;
+                    bool thresholdOk{entries.empty() and thresholdProducts != nullptr and
+                                     thresholdProducts->entries() == daughterCount};
+                    if (thresholdOk) {
+                        G4LorentzVector sum{};
+                        double maxMomentum{};
+                        for (int j{}; j < thresholdProducts->entries(); ++j) {
+                            sum += (*thresholdProducts)[j]->Get4Momentum();
+                            maxMomentum = std::max(maxMomentum, (*thresholdProducts)[j]->GetMomentum().mag());
+                        }
+                        const auto tolerance{endpointTolerance.at(parentMass, sumNominal)};
+                        const auto residual{parentMass - sum.e()};
+                        thresholdOk = maxMomentum == 0.0 and sum.vect().mag() == 0.0 and
+                                      std::abs(sum.e() - sumNominal) <= 1.0e-12 * std::max(1.0, sumNominal) and
+                                      residual >= 0.0 and residual <= tolerance;
+                    }
+                    if (not thresholdOk) {
+                        if (thresholdFailures < 5) {
+                            Mustard::MasterPrintLn("{}: channel {} of '{}' ({} daughters) failed at the {} threshold mass {:.17g}.",
+                                                   testName, i, particle->GetParticleName(), daughterCount,
+                                                   pass == 0 ? "exact" : "near", parentMass);
+                        }
+                        ++thresholdFailures;
+                    }
                 }
             }
         }
     }
-    if (not CheckCondition(checked == expectedPhaseSpaceChannels and failures == 0,
-                           fmt::format("expected {} installed phase-space channels, checked {}, {} failed",
-                                       expectedPhaseSpaceChannels, checked, failures))) {
+    if (not CheckCondition(stateManager->GetExceptionHandler() == previousHandler,
+                           "Geant4 exception handler was not restored after the installed phase-space scan")) {
         return false;
     }
-    if (not CheckCondition(floorChecked > 0 and floorMultiBodyChecked > 0 and floorFailures == 0,
-                           fmt::format("dynamic-floor check: {} open channels ({} multi-body), {} failed",
-                                       floorChecked, floorMultiBodyChecked, floorFailures))) {
+    if (not CheckCondition(checked == expectedPhaseSpaceChannels and failures == 0 and nominalWarningChannels == 0,
+                           fmt::format("expected {} installed phase-space channels with no warnings, checked {} with {} failures and {} warning channels",
+                                       expectedPhaseSpaceChannels, checked, failures, nominalWarningChannels))) {
         return false;
     }
-    Mustard::MasterPrintLn("{}: {} installed phase-space channels decayed at nominal mass with 4-momentum conservation.",
+    if (not CheckCondition(floorChecked > 0 and floorMultiBodyChecked > 0 and floorFailures == 0 and floorWarningChannels == 0,
+                           fmt::format("dynamic-floor check: {} open channels ({} multi-body), {} failed, {} warning channels",
+                                       floorChecked, floorMultiBodyChecked, floorFailures, floorWarningChannels))) {
+        return false;
+    }
+    if (not CheckCondition(unresolvedDaughters == 0,
+                           fmt::format("{} installed phase-space channels have an unresolved daughter", unresolvedDaughters))) {
+        return false;
+    }
+    if (not CheckCondition(rangeMassMismatches == 0,
+                           fmt::format("{} installed phase-space channels have a decay range mass different from the dynamic-mass floor factor {}",
+                                       rangeMassMismatches, dynamicMassFloorFactor))) {
+        return false;
+    }
+    if (not CheckCondition(thresholdChannels == expectedThresholdChannels and
+                               thresholdDecays == expectedThresholdDecays and
+                               thresholdFailures == 0,
+                           fmt::format("threshold endpoint check: {} no-width channels / {} decays, expected {} channels / {} decays; {} failed",
+                                       thresholdChannels, thresholdDecays, expectedThresholdChannels, expectedThresholdDecays, thresholdFailures))) {
+        return false;
+    }
+    for (int n{2}; n <= PhaseSpaceDecayChannel::MaxDaughters(); ++n) {
+        if (not CheckCondition(thresholdChannelsByDaughterCount[n] == expectedThresholdChannelsByDaughterCount[n],
+                               fmt::format("threshold endpoint {}-daughter channel count is {}, expected {}",
+                                           n, thresholdChannelsByDaughterCount[n], expectedThresholdChannelsByDaughterCount[n]))) {
+            return false;
+        }
+    }
+    std::string thresholdChannelSummary;
+    for (int n{2}; n <= PhaseSpaceDecayChannel::MaxDaughters(); ++n) {
+        if (thresholdChannelsByDaughterCount[n] > 0) {
+            if (not thresholdChannelSummary.empty()) {
+                thresholdChannelSummary += ", ";
+            }
+            thresholdChannelSummary += fmt::format("N={}: {}", n, thresholdChannelsByDaughterCount[n]);
+        }
+    }
+    Mustard::MasterPrintLn("{}: {} installed phase-space channels decayed at nominal mass with 4-momentum conservation and no warnings.",
                            testName, checked);
-    Mustard::MasterPrintLn("{}: {} installed phase-space channels ({} multi-body) decayed at the dynamic floor with 4-momentum conservation.",
+    Mustard::MasterPrintLn("{}: {} installed phase-space channels ({} multi-body) decayed at the dynamic floor with 4-momentum conservation and no warnings.",
                            testName, floorChecked, floorMultiBodyChecked);
+    Mustard::MasterPrintLn("{}: {} no-width installed channels / {} endpoint decays checked without warnings ({}).",
+                           testName, thresholdChannels, thresholdDecays, thresholdChannelSummary);
+    return true;
+}
+
+auto CheckFallbackSelection(std::string_view testName) -> bool {
+    const auto particleTable{G4ParticleTable::GetParticleTable()};
+    if (not CheckCondition(particleTable != nullptr, "Particle table is unavailable")) {
+        return false;
+    }
+
+    struct FallbackState {
+        std::string name;
+        G4ParticleDefinition* particle;
+        G4DecayTable* table;
+        std::vector<int> fallbackIndices;
+        std::vector<int> nonFallbackIndices;
+    };
+    std::vector<FallbackState> fallbackStates{};
+    const auto collectFallbackStates{[&](const auto& states, const auto& channels) -> bool {
+        const std::span<const ChannelData> channelSpan{channels};
+        for (auto&& state : std::as_const(states)) {
+            const auto particle{FindDecayParticle(state.parentName)};
+            if (not CheckCondition(particle != nullptr,
+                                   fmt::format("Fallback state '{}' is not defined in the particle table", state.parentName))) {
+                return false;
+            }
+            const auto table{particle->GetDecayTable()};
+            if (not CheckCondition(table != nullptr and table->entries() == state.channelCount,
+                                   fmt::format("Fallback state '{}' has no installed table with {} channels", state.parentName, state.channelCount)) or
+                not CheckCondition(state.firstChannel >= 0 and state.firstChannel + state.channelCount <= ssize(channelSpan),
+                                   fmt::format("Fallback state '{}' has a channel range outside the header table", state.parentName))) {
+                return false;
+            }
+            FallbackState info{std::string{state.parentName}, particle, table, {}, {}};
+            for (int i{}; i < state.channelCount; ++i) {
+                const auto& channel{channelSpan[state.firstChannel + i]};
+                if (channel.channelType == ChannelType::TechnicalFallback) {
+                    info.fallbackIndices.push_back(i);
+                } else {
+                    info.nonFallbackIndices.push_back(i);
+                }
+            }
+            if (not info.fallbackIndices.empty()) {
+                fallbackStates.push_back(std::move(info));
+            }
+        }
+        return true;
+    }};
+    if (not collectFallbackStates(PDGHadronDecayData::StateTable(), PDGHadronDecayData::ChannelTable()) or
+        not collectFallbackStates(FixG4HadronDecayTableData::StateTable(), FixG4HadronDecayTableData::ChannelTable())) {
+        return false;
+    }
+    if (not CheckCondition(not fallbackStates.empty(), "No installed state has a technical fallback channel")) {
+        return false;
+    }
+
+    const auto isFallbackChannel{[&](const FallbackState& state, const G4VDecayChannel* channel) {
+        return std::ranges::any_of(state.fallbackIndices, [&](int i) {
+            return channel == state.table->GetDecayChannel(i);
+        });
+    }};
+    const auto isNonFallbackChannel{[&](const FallbackState& state, const G4VDecayChannel* channel) {
+        return std::ranges::any_of(state.nonFallbackIndices, [&](int i) {
+            return channel == state.table->GetDecayChannel(i);
+        });
+    }};
+    const auto anyFallbackOpen{[&](const FallbackState& state, double parentMass) {
+        return std::ranges::any_of(state.fallbackIndices, [&](int i) {
+            return state.table->GetDecayChannel(i)->IsOKWithParentMass(parentMass);
+        });
+    }};
+    const auto anyNonFallbackOpen{[&](const FallbackState& state, double parentMass) {
+        return std::ranges::any_of(state.nonFallbackIndices, [&](int i) {
+            return state.table->GetDecayChannel(i)->IsOKWithParentMass(parentMass);
+        });
+    }};
+    const auto describeChannel{[](const G4VDecayChannel* channel) {
+        return channel == nullptr ? std::string{"null"} : fmt::format("'{}' (BR {:.17g})", channel->GetDaughterName(0), channel->GetBR());
+    }};
+    const auto fallbackOnlyOpenCandidateMasses{[&](const FallbackState& state) {
+        // Candidate masses are the fallback daughter mass sums (plus a small
+        // offset for broad daughters) and zero for massless gamma-gamma fallbacks.
+        std::vector<double> masses{0.0};
+        for (auto&& i : std::as_const(state.fallbackIndices)) {
+            const auto channel{state.table->GetDecayChannel(i)};
+            double sumMass{};
+            bool resolved{true};
+            for (int j{}; j < channel->GetNumberOfDaughters(); ++j) {
+                const auto daughter{channel->GetDaughter(j)};
+                if (daughter == nullptr) {
+                    resolved = false;
+                    break;
+                }
+                sumMass += daughter->GetPDGMass();
+            }
+            if (resolved) {
+                masses.push_back(sumMass);
+                masses.push_back(sumMass + 1.0);
+            }
+        }
+        return masses;
+    }};
+
+    // Under the eps/4 target fallback weight, the expected number of fallback
+    // hits in the base-open draws below is O(1e-11); a transient 1e-9 header
+    // weight raises it to O(1e-4).
+    constexpr int fallbackOnlyMassSamples{1000};
+    constexpr int nominalBaseSamples{1000};
+    constexpr int fallbackOnlyStateSamples{100};
+    int fallbackOnlyMassStates{};
+    int fallbackOnlyMassSelections{};
+    int fallbackOnlyMassFailures{};
+    int nominalBaseStates{};
+    int nominalFallbackOpenStates{};
+    int nominalBaseSelections{};
+    int nominalBaseFailures{};
+    int fallbackOnlyStates{};
+    int fallbackOnlyStateSelections{};
+    int fallbackOnlyStateFailures{};
+    for (auto&& state : std::as_const(fallbackStates)) {
+        if (state.nonFallbackIndices.empty()) {
+            const auto nominalMass{state.particle->GetPDGMass()};
+            ++fallbackOnlyStates;
+            for (int sample{}; sample < fallbackOnlyStateSamples; ++sample) {
+                const auto selected{state.table->SelectADecayChannel(nominalMass)};
+                ++fallbackOnlyStateSelections;
+                if (selected == nullptr or not isFallbackChannel(state, selected)) {
+                    if (fallbackOnlyStateFailures < 5) {
+                        Mustard::MasterPrintLn("{}: fallback-only state '{}' selected {} at nominal mass {:.17g} instead of fallback.",
+                                               testName, state.name, describeChannel(selected), nominalMass);
+                    }
+                    ++fallbackOnlyStateFailures;
+                }
+            }
+            continue;
+        }
+        const auto candidateMasses{fallbackOnlyOpenCandidateMasses(state)};
+        for (auto&& parentMass : std::as_const(candidateMasses)) {
+            if (not anyFallbackOpen(state, parentMass) or anyNonFallbackOpen(state, parentMass)) {
+                continue;
+            }
+            ++fallbackOnlyMassStates;
+            for (int sample{}; sample < fallbackOnlyMassSamples; ++sample) {
+                const auto selected{state.table->SelectADecayChannel(parentMass)};
+                ++fallbackOnlyMassSelections;
+                if (selected == nullptr or not isFallbackChannel(state, selected)) {
+                    if (fallbackOnlyMassFailures < 5) {
+                        Mustard::MasterPrintLn("{}: fallback-only-open mass selection for '{}' at {:.17g} returned {} instead of fallback.",
+                                               testName, state.name, parentMass, describeChannel(selected));
+                    }
+                    ++fallbackOnlyMassFailures;
+                }
+            }
+            break;
+        }
+        const auto nominalMass{state.particle->GetPDGMass()};
+        if (not anyNonFallbackOpen(state, nominalMass)) {
+            continue;
+        }
+        ++nominalBaseStates;
+        if (anyFallbackOpen(state, nominalMass)) {
+            ++nominalFallbackOpenStates;
+        }
+        for (int sample{}; sample < nominalBaseSamples; ++sample) {
+            const auto selected{state.table->SelectADecayChannel(nominalMass)};
+            ++nominalBaseSelections;
+            if (selected == nullptr or isFallbackChannel(state, selected) or not isNonFallbackChannel(state, selected)) {
+                if (nominalBaseFailures < 5) {
+                    Mustard::MasterPrintLn("{}: nominal base+fallback selection for '{}' at mass {:.17g} returned {} instead of a base channel.",
+                                           testName, state.name, nominalMass, describeChannel(selected));
+                }
+                ++nominalBaseFailures;
+            }
+        }
+    }
+    const auto installedFallbackFailures{fallbackOnlyMassFailures + nominalBaseFailures + fallbackOnlyStateFailures};
+    if (not CheckCondition(fallbackOnlyMassStates > 0 and nominalBaseStates > 0 and nominalFallbackOpenStates > 0 and fallbackOnlyStates > 0 and
+                               installedFallbackFailures == 0,
+                           fmt::format("installed fallback selection check: {} fallback-only-open states ({} selections, {} failures), "
+                                       "{} nominal base+fallback states ({} fallback open, {} selections, {} failures), "
+                                       "{} fallback-only states ({} selections, {} failures)",
+                                       fallbackOnlyMassStates, fallbackOnlyMassSelections, fallbackOnlyMassFailures,
+                                       nominalBaseStates, nominalFallbackOpenStates, nominalBaseSelections, nominalBaseFailures,
+                                       fallbackOnlyStates, fallbackOnlyStateSelections, fallbackOnlyStateFailures))) {
+        return false;
+    }
+    Mustard::MasterPrintLn("{}: installed fallback selection verified: {} fallback-only-open states ({} selections), "
+                           "{} nominal base+fallback states ({} fallback open, {} selections), {} fallback-only states ({} selections).",
+                           testName, fallbackOnlyMassStates, fallbackOnlyMassSelections,
+                           nominalBaseStates, nominalFallbackOpenStates, nominalBaseSelections,
+                           fallbackOnlyStates, fallbackOnlyStateSelections);
+
+    const auto technicalFallbackWeight{[] {
+        for (auto&& channel : PDGHadronDecayData::ChannelTable()) {
+            if (channel.channelType == ChannelType::TechnicalFallback) {
+                return channel.branchingRatio;
+            }
+        }
+        for (auto&& channel : FixG4HadronDecayTableData::ChannelTable()) {
+            if (channel.channelType == ChannelType::TechnicalFallback and channel.branchingRatio < 1.0) {
+                return channel.branchingRatio;
+            }
+        }
+        return 0.0;
+    }()};
+    if (not CheckCondition(technicalFallbackWeight > 0.0 and technicalFallbackWeight < 1.0,
+                           fmt::format("Header technical fallback weight {:.17g} is outside (0, 1)", technicalFallbackWeight))) {
+        return false;
+    }
+    const G4String syntheticParentName{"J/psi"};
+    if (not CheckCondition(FindDecayParticle(syntheticParentName) != nullptr,
+                           "J/psi is unavailable for the synthetic fallback-selection check")) {
+        return false;
+    }
+    // Synthetic base+fallback table with the header fallback weight: the base
+    // channel is closed at zero mass and open above its pi+ pi0 threshold.
+    {
+        G4DecayTable mixedTable{};
+        PhaseSpaceDecayChannel* fallbackChannel{
+            new PhaseSpaceDecayChannel{syntheticParentName, 1.0, {"gamma", "gamma"}}
+        };
+        PhaseSpaceDecayChannel* baseChannel{
+            new PhaseSpaceDecayChannel{syntheticParentName, 0.5, {"pi+", "pi0"}}
+        };
+        mixedTable.Insert(fallbackChannel);
+        mixedTable.Insert(baseChannel);
+        if (not CheckCondition(mixedTable.entries() == 2 and mixedTable.GetDecayChannel(0) == fallbackChannel and
+                                   mixedTable.GetDecayChannel(1) == baseChannel,
+                               "Synthetic fallback table did not keep the fallback-first insertion order")) {
+            return false;
+        }
+        mixedTable.GetDecayChannel(0)->SetBR(technicalFallbackWeight);
+        mixedTable.GetDecayChannel(1)->SetBR(1.0 - technicalFallbackWeight);
+        const auto baseDaughter0{baseChannel->GetDaughter(0)};
+        const auto baseDaughter1{baseChannel->GetDaughter(1)};
+        if (not CheckCondition(baseDaughter0 != nullptr and baseDaughter1 != nullptr,
+                               "Synthetic base channel has an unresolved daughter")) {
+            return false;
+        }
+        const auto baseThreshold{baseDaughter0->GetPDGMass() + baseDaughter1->GetPDGMass()};
+        constexpr double syntheticLowMass{0.0};
+        const auto syntheticHighMass{baseThreshold + 500.0};
+        if (not CheckCondition(fallbackChannel->IsOKWithParentMass(syntheticLowMass) and
+                                   not baseChannel->IsOKWithParentMass(syntheticLowMass) and
+                                   fallbackChannel->IsOKWithParentMass(syntheticHighMass) and
+                                   baseChannel->IsOKWithParentMass(syntheticHighMass),
+                               fmt::format("Synthetic base threshold {:.17g} does not bracket the low/high test masses", baseThreshold))) {
+            return false;
+        }
+        constexpr int lowMassSamples{1000};
+        int lowMassFailures{};
+        for (int sample{}; sample < lowMassSamples; ++sample) {
+            if (mixedTable.SelectADecayChannel(syntheticLowMass) != fallbackChannel) {
+                ++lowMassFailures;
+            }
+        }
+        if (not CheckCondition(lowMassFailures == 0,
+                               fmt::format("Synthetic fallback table selected a non-fallback channel {} times at low mass", lowMassFailures))) {
+            return false;
+        }
+        constexpr int highMassSamples{100'000};
+        int highMassFallbackSelections{};
+        int highMassInvalidSelections{};
+        for (int sample{}; sample < highMassSamples; ++sample) {
+            const auto selected{mixedTable.SelectADecayChannel(syntheticHighMass)};
+            if (selected == fallbackChannel) {
+                ++highMassFallbackSelections;
+            } else if (selected != baseChannel) {
+                ++highMassInvalidSelections;
+            }
+        }
+        if (not CheckCondition(highMassFallbackSelections == 0 and highMassInvalidSelections == 0,
+                               fmt::format("Synthetic base+fallback table selected fallback {} times and invalid channels {} times out of {} high-mass selections",
+                                           highMassFallbackSelections, highMassInvalidSelections, highMassSamples))) {
+            return false;
+        }
+        Mustard::MasterPrintLn("{}: synthetic base+fallback table (header fallback weight {:.17g}) selected fallback at low mass ({}/{}), "
+                               "base at high mass ({}/{}).",
+                               testName, technicalFallbackWeight, lowMassSamples - lowMassFailures, lowMassSamples,
+                               highMassSamples - highMassFallbackSelections - highMassInvalidSelections, highMassSamples);
+    }
+    {
+        G4DecayTable fallbackOnlyTable{};
+        PhaseSpaceDecayChannel* fallbackChannel{
+            new PhaseSpaceDecayChannel{syntheticParentName, 1.0, {"gamma", "gamma"}}
+        };
+        fallbackOnlyTable.Insert(fallbackChannel);
+        fallbackOnlyTable.GetDecayChannel(0)->SetBR(1.0);
+        constexpr int fallbackOnlySamples{1000};
+        int failures{};
+        for (int sample{}; sample < fallbackOnlySamples; ++sample) {
+            if (fallbackOnlyTable.SelectADecayChannel(0.0) != fallbackChannel) {
+                ++failures;
+            }
+        }
+        if (not CheckCondition(failures == 0,
+                               fmt::format("Synthetic fallback-only table selected a non-fallback channel {} times", failures))) {
+            return false;
+        }
+        Mustard::MasterPrintLn("{}: synthetic fallback-only table selected fallback in {}/{} selections.",
+                               testName, fallbackOnlySamples - failures, fallbackOnlySamples);
+    }
     return true;
 }
 
@@ -1037,7 +1698,7 @@ auto TestHadronDecay::Main(int argc, char* argv[]) const -> int {
     runManager.SetVerboseLevel(0);
     G4PhysListFactory factory{};
     const auto physicsList{factory.GetReferencePhysList(G4String{fPhysicsList})};
-    if (not CheckCondition(physicsList != nullptr, fmt::format("cannot build physics list '{}'", fPhysicsList))) {
+    if (not CheckCondition(physicsList != nullptr, fmt::format("Cannot build physics list '{}'", fPhysicsList))) {
         return EXIT_FAILURE;
     }
     runManager.SetUserInitialization(physicsList);
@@ -1046,14 +1707,14 @@ auto TestHadronDecay::Main(int argc, char* argv[]) const -> int {
         return EXIT_FAILURE;
     }
 
-    if (not CheckCondition(PDGHadronDecayData::StateCount() == 308 and PDGHadronDecayData::ChannelCount() == 4301,
-                           fmt::format("generated header has {}/{} states/channels, expected 308/4301", PDGHadronDecayData::StateCount(), PDGHadronDecayData::ChannelCount())) or
-        not CheckCondition(FixG4HadronDecayTableData::StateCount() == 56 and FixG4HadronDecayTableData::ChannelCount() == 332,
-                           fmt::format("fixed G4-default header has {}/{} states/channels, expected 56/332", FixG4HadronDecayTableData::StateCount(), FixG4HadronDecayTableData::ChannelCount()))) {
+    if (not CheckCondition(PDGHadronDecayData::StateCount() == 346 and PDGHadronDecayData::ChannelCount() == 4866,
+                           fmt::format("generated header has {}/{} states/channels, expected 346/4866", PDGHadronDecayData::StateCount(), PDGHadronDecayData::ChannelCount())) or
+        not CheckCondition(FixG4HadronDecayTableData::StateCount() == 48 and FixG4HadronDecayTableData::ChannelCount() == 213,
+                           fmt::format("fixed G4-default header has {}/{} states/channels, expected 48/213", FixG4HadronDecayTableData::StateCount(), FixG4HadronDecayTableData::ChannelCount()))) {
         return EXIT_FAILURE;
     }
     const auto targeted{TargetStateNames()};
-    if (not CheckCondition(ssize(targeted) == 364, fmt::format("expected 364 targeted states, found {}", ssize(targeted)))) {
+    if (not CheckCondition(ssize(targeted) == 394, fmt::format("expected 394 targeted states, found {}", ssize(targeted)))) {
         return EXIT_FAILURE;
     }
 
@@ -1071,7 +1732,7 @@ auto TestHadronDecay::Main(int argc, char* argv[]) const -> int {
         }
     }
     if (not CheckCondition(ssize(baseline) == 389, fmt::format("expected 389 baseline tables before the Bc-first build, found {}", ssize(baseline))) or
-        not CheckCondition(untouchedBaseline == 58, fmt::format("expected 58 untouched G4-default tables in the baseline, found {}", untouchedBaseline)) or
+        not CheckCondition(untouchedBaseline == 28, fmt::format("expected 28 untouched G4-default tables in the baseline, found {}", untouchedBaseline)) or
         not CheckCondition(missingTargeted == 33, fmt::format("expected 33 targeted states without a baseline table, found {}", missingTargeted))) {
         return EXIT_FAILURE;
     }
@@ -1230,7 +1891,7 @@ auto TestHadronDecay::Main(int argc, char* argv[]) const -> int {
     const auto piPlus{FindDecayParticle("pi+")};
     const auto piMinus{FindDecayParticle("pi-")};
     const auto proton{FindDecayParticle("proton")};
-    if (not CheckCondition(piPlus != nullptr and piMinus != nullptr and proton != nullptr, "pi+, pi-, or proton is not defined") or
+    if (not CheckCondition(piPlus != nullptr and piMinus != nullptr and proton != nullptr, "Not all of pi+, pi-, and proton are defined") or
         not CheckCondition(HadronDecayMakeSpinPhysics::HadronCanMakeMuonSpin(*piPlus) and not HadronDecayMakeSpinPhysics::HadronCanMakeMuonSpin(*proton),
                            "HadronCanMakeMuonSpin predicate is wrong")) {
         return EXIT_FAILURE;
@@ -1263,7 +1924,7 @@ auto TestHadronDecay::Main(int argc, char* argv[]) const -> int {
     }
     const auto dPlus{FindDecayParticle("D+")};
     if (not CheckCondition(piPlusProcess != nullptr and piMinusProcess != nullptr and dPlusProcess != nullptr and dPlus != nullptr,
-                           "missing pi+/pi-/D+ spin setup")) {
+                           "Missing pi+/pi-/D+ spin setup")) {
         return EXIT_FAILURE;
     }
 
@@ -1291,7 +1952,7 @@ auto TestHadronDecay::Main(int argc, char* argv[]) const -> int {
         for (int i{}; i < 200; ++i) {
             const auto change{DecayOnce(*process, particle, particle->GetPDGMass())};
             if (not CheckCondition(change != nullptr and change->GetTrackStatus() == fStopAndKill,
-                                   fmt::format("{} decay did not kill the parent", particle->GetParticleName()))) {
+                                   fmt::format("The {} decay did not kill the parent", particle->GetParticleName()))) {
                 return false;
             }
             if (change->GetNumberOfSecondaries() != 2) {
@@ -1318,7 +1979,7 @@ auto TestHadronDecay::Main(int argc, char* argv[]) const -> int {
             ++checked;
         }
         Mustard::MasterPrintLn("{}: {} two-body muon polarization checked on {} events.", testName, particle->GetParticleName(), checked);
-        return CheckCondition(checked > 0, fmt::format("no {} -> mu nu polarization event", particle->GetParticleName()));
+        return CheckCondition(checked > 0, fmt::format("No {} -> mu nu polarization event was sampled", particle->GetParticleName()));
     };
     if (not testPionPolarization(piPlus, piPlusProcess, true) or not testPionPolarization(piMinus, piMinusProcess, false)) {
         return EXIT_FAILURE;
@@ -1329,7 +1990,7 @@ auto TestHadronDecay::Main(int argc, char* argv[]) const -> int {
     for (int i{}; i < 300; ++i) {
         const auto change{DecayOnce(*dPlusProcess, dPlus, dPlus->GetPDGMass())};
         if (not CheckCondition(change != nullptr and change->GetTrackStatus() == fStopAndKill,
-                               "D+ spin decay did not kill the parent")) {
+                               "The D+ spin decay did not kill the parent")) {
             return EXIT_FAILURE;
         }
         if (change->GetNumberOfSecondaries() <= 2) {
@@ -1340,28 +2001,36 @@ auto TestHadronDecay::Main(int argc, char* argv[]) const -> int {
             const std::string_view name{secondary->GetDefinition()->GetParticleName()};
             if (name == "mu+" or name == "mu-") {
                 if (not CheckCondition(secondary->GetPolarization().mag() < 1e-12,
-                                       "a >2-daughter spin decay set a nonzero muon polarization")) {
+                                       "A >2-daughter spin decay set a nonzero muon polarization")) {
                     return EXIT_FAILURE;
                 }
                 ++multiBodyMuonEvents;
             }
         }
     }
-    if (not CheckCondition(multiBodyMuonEvents > 0, "no >2-daughter D+ decay with a muon was sampled")) {
+    if (not CheckCondition(multiBodyMuonEvents > 0, "No >2-daughter D+ decay with a muon was sampled")) {
         return EXIT_FAILURE;
     }
     Mustard::MasterPrintLn("{}: >2-daughter D+ decays with zero muon polarization checked: {}.", testName, multiBodyMuonEvents);
 
+    if (not CheckFallbackSelection(testName)) {
+        return EXIT_FAILURE;
+    }
+
     // Missing-daughter stage: remove a daughter unique to one target parent and
-    // verify that an isolated installer skips the whole parent, keeps its table,
+    // verify that an isolated installer skips that parent (and the removed
+    // daughter itself when it is a target state), keeps the skipped tables,
     // warns, and restores the other tables.
-    const auto candidate{FindMissingDaughterCandidate(targeted)};
-    if (not CheckCondition(candidate.has_value(), "could not find a header daughter unique to one target parent")) {
+    const auto candidate{FindMissingDaughterCandidate()};
+    if (not CheckCondition(candidate.has_value(), "Could not find a header daughter unique to one target parent")) {
         return EXIT_FAILURE;
     }
     const auto parentName{candidate->parent};
     const auto daughterName{candidate->daughter};
-    Mustard::MasterPrintLn("{}: missing-daughter test removes '{}' and expects whole-parent skip of '{}'.", testName, daughterName, parentName);
+    const auto daughterIsTargeted{targeted.contains(daughterName)};
+    const auto skippedTargets{daughterIsTargeted ? 2 : 1};
+    Mustard::MasterPrintLn("{}: missing-daughter test removes '{}'{}, expects whole-parent skip of '{}' and {} skipped target state(s).",
+                           testName, daughterName, daughterIsTargeted ? " (itself a target state)" : "", parentName, skippedTargets);
     const auto stateManager{G4StateManager::GetStateManager()};
     if (not CheckCondition(stateManager != nullptr and stateManager->GetCurrentState() == G4State_PreInit,
                            "missing-daughter test requires the Geant4 PreInit state")) {
@@ -1374,7 +2043,7 @@ auto TestHadronDecay::Main(int argc, char* argv[]) const -> int {
     const auto particleTable{G4ParticleTable::GetParticleTable()};
     const auto entriesBefore{particleTable->entries()};
     const auto daughterParticle{FindDecayParticle(daughterName)};
-    if (not CheckCondition(daughterParticle != nullptr, fmt::format("missing-daughter candidate '{}' is not defined", daughterName))) {
+    if (not CheckCondition(daughterParticle != nullptr, fmt::format("Missing-daughter candidate '{}' is not defined in the particle table", daughterName))) {
         return EXIT_FAILURE;
     }
     const auto daughterHadDecayTable{daughterParticle->GetDecayTable() != nullptr};
@@ -1388,21 +2057,28 @@ auto TestHadronDecay::Main(int argc, char* argv[]) const -> int {
         return EXIT_FAILURE;
     }
 
-    const auto previousHandler{stateManager->GetExceptionHandler()};
-    WarningRecorder warningRecorder{};
+    const auto handlerBefore{stateManager->GetExceptionHandler()};
     HadronDecayInstaller isolatedInstaller{};
-    isolatedInstaller.Install();
-    stateManager->SetExceptionHandler(previousHandler);
+    std::vector<WarningRecorder::Entry> warningEntries{};
+    {
+        ScopedExceptionRecorder recorder{};
+        isolatedInstaller.Install();
+        warningEntries = recorder.Entries();
+    }
+    if (not CheckCondition(stateManager->GetExceptionHandler() == handlerBefore,
+                           "Missing-daughter install did not restore the Geant4 exception handler")) {
+        return EXIT_FAILURE;
+    }
     const auto afterIsolated{SnapshotDecayTables()};
     isolatedInstaller.Status();
 
     int warningCount{};
     bool skippedStateWarning{};
     bool nonWarning{};
-    for (auto&& entry : warningRecorder.Entries()) {
+    for (auto&& entry : std::as_const(warningEntries)) {
         if (entry.severity == JustWarning) {
             ++warningCount;
-            if (entry.description.find("Skipped 1 expected state(s)") != std::string::npos) {
+            if (entry.description.find(fmt::format("Skipped {} expected state(s)", skippedTargets)) != std::string::npos) {
                 skippedStateWarning = true;
             }
         } else {
@@ -1429,6 +2105,9 @@ auto TestHadronDecay::Main(int argc, char* argv[]) const -> int {
         if (name == parentName) {
             continue;
         }
+        if (daughterIsTargeted and name == daughterName) {
+            continue;
+        }
         if (not CheckCondition(afterIsolated.contains(name), fmt::format("missing-daughter install dropped target '{}'", name)) or
             not CheckCondition(afterIsolated.at(name).pointer != beforeIsolated.at(name).pointer,
                                fmt::format("missing-daughter install did not replace other target '{}'", name)) or
@@ -1451,8 +2130,8 @@ auto TestHadronDecay::Main(int argc, char* argv[]) const -> int {
             ++isolatedUntouched;
         }
     }
-    const auto expectedReplacedTargets{ssize(targeted) - 1};
-    const auto expectedIsolatedUntouched{untouchedBaseline - removedDecayTableCount};
+    const auto expectedReplacedTargets{ssize(targeted) - skippedTargets};
+    const auto expectedIsolatedUntouched{untouchedBaseline - (daughterHadDecayTable and not daughterIsTargeted ? 1 : 0)};
     if (not CheckCondition(replacedTargets == expectedReplacedTargets and isolatedUntouched == expectedIsolatedUntouched,
                            fmt::format("missing-daughter install replaced {} targets and left {} untouched tables, expected {} and {}",
                                        replacedTargets, isolatedUntouched, expectedReplacedTargets, expectedIsolatedUntouched))) {

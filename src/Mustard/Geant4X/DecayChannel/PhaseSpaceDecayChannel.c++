@@ -19,6 +19,7 @@
 #include "Mustard/Env/MonteCarloEnv.h++"
 #include "Mustard/Geant4X/DecayChannel/PhaseSpaceDecayChannel.h++"
 #include "Mustard/Geant4X/Management/Exception.h++"
+#include "Mustard/Geant4X/Physics/HadronDecayData/HadronDecayDataCommon.h++"
 #include "Mustard/Math/Random/Distribution/BreitWigner.h++"
 #include "Mustard/Math/Vector.h++"
 #include "Mustard/Physics/Generator/AcceptanceRejectionPhaseSpaceGenerator.h++"
@@ -29,6 +30,8 @@
 #include "G4ParticleDefinition.hh"
 #include "G4String.hh"
 #include "G4ThreeVector.hh"
+
+#include "muc/numeric"
 
 #include "fmt/format.h"
 
@@ -56,13 +59,13 @@ PhaseSpaceDecayChannel::PhaseSpaceDecayChannel(std::string_view parentName, doub
                                                std::span<const std::string_view> daughterNames, int verbose) :
     G4VDecayChannel{"Phase Space", verbose} {
     const int daughterCount{static_cast<int>(std::ssize(daughterNames))};
-    if (daughterCount < fgMinDaughters or daughterCount > MaxDaughters()) {
+    if (daughterCount < fgMinDaughters or daughterCount > fgMaxDaughters) [[unlikely]] {
         Exception<FatalException>(fmt::format(
-            "Expected {} to {} daughters, got {}.",
-            fgMinDaughters, MaxDaughters(), daughterCount));
+            "Expected between {} and {} daughters, got {}.",
+            fgMinDaughters, fgMaxDaughters, daughterCount));
         return;
     }
-    if (parentName.empty()) {
+    if (parentName.empty()) [[unlikely]] {
         Exception<FatalException>("Parent name must not be empty.");
         return;
     }
@@ -70,7 +73,7 @@ PhaseSpaceDecayChannel::PhaseSpaceDecayChannel(std::string_view parentName, doub
     SetBR(br);
     SetNumberOfDaughters(daughterCount);
     for (int i{}; i < daughterCount; ++i) {
-        if (daughterNames[i].empty()) {
+        if (daughterNames[i].empty()) [[unlikely]] {
             Exception<FatalException>(fmt::format(
                 "Parent '{}' has an empty daughter name at index {}.",
                 parentName, i));
@@ -91,25 +94,32 @@ auto PhaseSpaceDecayChannel::IsOKWithParentMass(double parentMass) -> bool {
 auto PhaseSpaceDecayChannel::DecayIt(double parentMass) -> G4DecayProducts* {
     const auto spec{ComputeSamplingSpec(parentMass)};
     const auto parent{GetParent()};
-    if (parent == nullptr) {
+    if (parent == nullptr) [[unlikely]] {
         return nullptr;
     }
     const G4DynamicParticle parentParticle{parent, {}, 0, spec.parentMass};
     auto products{std::make_unique<G4DecayProducts>(parentParticle)};
-    if (not spec.open) {
+    if (not spec.open) [[unlikely]] {
         Exception<JustWarning>(fmt::format(
             "Cannot generate a {}-body phase-space decay for parent '{}' at mass {:.17g}.",
             numberOfDaughters, GetParentName(), spec.parentMass));
         return products.release();
     }
     std::array<double, fgMaxDaughters> daughterMasses{};
-    if (not SampleDaughterMasses(spec, daughterMasses)) {
+    if (not SampleDaughterMasses(spec, daughterMasses)) [[unlikely]] {
         Exception<JustWarning>(fmt::format(
             "Cannot sample daughter masses for a {}-body phase-space decay of parent '{}' at mass {:.17g} within {} attempts.",
             numberOfDaughters, GetParentName(), spec.parentMass, fgMaxSamplingAttempts));
         return products.release();
     }
-    if (not spec.withWidth and spec.parentMass == spec.sumNominal) {
+    // No-width endpoint window.  ComputeSamplingSpec makes such a channel open
+    // only for parentMass >= sumNominal, so this branch covers the one-sided
+    // window [sumNominal, sumNominal + tolerance].  Endpoint products carry
+    // nominal masses at rest: their total four-momentum is (sumNominal, 0), so
+    // the energy residual parentMass - sumNominal is at most the tolerance and
+    // vanishes at parentMass == sumNominal.
+    constexpr muc::tolerance<double> endpointTolerance{};
+    if (not spec.withWidth and spec.parentMass - spec.sumNominal <= endpointTolerance.at(spec.parentMass, spec.sumNominal)) {
         for (int i{}; i < numberOfDaughters; ++i) {
             auto daughter{std::make_unique<G4DynamicParticle>(GetDaughter(i), G4ThreeVector{}, 0.0, daughterMasses[i])};
             products->PushProducts(daughter.get());
@@ -118,12 +128,14 @@ auto PhaseSpaceDecayChannel::DecayIt(double parentMass) -> G4DecayProducts* {
         return products.release();
     }
     std::array<VectorLor, fgMaxDaughters> finalMomenta{};
+    int missingDaughterIndex{-1};
     const auto generate{[&]<int N>() -> bool {
         std::array<int, N> pdgID{};
         std::array<double, N> masses{};
         for (int i{}; i < N; ++i) {
             const auto daughter{GetDaughter(i)};
-            if (daughter == nullptr) {
+            if (daughter == nullptr) [[unlikely]] {
+                missingDaughterIndex = i;
                 return false;
             }
             pdgID[i] = daughter->GetPDGEncoding();
@@ -175,10 +187,16 @@ auto PhaseSpaceDecayChannel::DecayIt(double parentMass) -> G4DecayProducts* {
     default:
         break;
     }
-    if (not generated) {
-        Exception<JustWarning>(fmt::format(
-            "Cannot resolve daughters for a {}-body decay of parent '{}'.",
-            numberOfDaughters, GetParentName()));
+    if (not generated) [[unlikely]] {
+        if (missingDaughterIndex >= 0) {
+            Exception<JustWarning>(fmt::format(
+                "Cannot resolve daughter at index {} of a {}-body decay of parent '{}'.",
+                missingDaughterIndex, numberOfDaughters, GetParentName()));
+        } else {
+            Exception<JustWarning>(fmt::format(
+                "Cannot generate a {}-body decay of parent '{}'.",
+                numberOfDaughters, GetParentName()));
+        }
         return products.release();
     }
     for (int i{}; i < numberOfDaughters; ++i) {
@@ -191,30 +209,30 @@ auto PhaseSpaceDecayChannel::DecayIt(double parentMass) -> G4DecayProducts* {
 
 auto PhaseSpaceDecayChannel::ComputeSamplingSpec(double parentMass) -> SamplingSpec {
     SamplingSpec spec{};
-    if (GetParent() == nullptr) {
+    if (GetParent() == nullptr) [[unlikely]] {
         return spec;
     }
-    if (numberOfDaughters < fgMinDaughters or numberOfDaughters > fgMaxDaughters) {
+    if (numberOfDaughters < fgMinDaughters or numberOfDaughters > fgMaxDaughters) [[unlikely]] {
         return spec;
     }
     spec.parentMass = parentMass < 0 ? GetParentMass() : parentMass;
-    if (not std::isfinite(spec.parentMass)) {
+    if (not std::isfinite(spec.parentMass)) [[unlikely]] {
         return spec;
     }
     double sumWidthSquared{};
     for (int i{}; i < numberOfDaughters; ++i) {
         const auto daughter{GetDaughter(i)};
-        if (daughter == nullptr) {
+        if (daughter == nullptr) [[unlikely]] {
             return spec;
         }
         spec.nominalMass[i] = daughter->GetPDGMass();
         spec.width[i] = daughter->GetPDGWidth();
         spec.sumNominal += spec.nominalMass[i];
         sumWidthSquared += spec.width[i] * spec.width[i];
-        spec.withWidth = spec.withWidth or spec.width[i] > fgWithWidthRelativeThreshold * spec.nominalMass[i];
+        spec.withWidth = spec.withWidth or spec.width[i] > HadronDecayDataCommon::DynamicMassRelativeWidthThreshold() * spec.nominalMass[i];
     }
     const auto rangeMass{GetRangeMass()};
-    if (not std::isfinite(rangeMass) or rangeMass < 0) {
+    if (not std::isfinite(rangeMass) or rangeMass < 0) [[unlikely]] {
         Exception<FatalException>(fmt::format(
             "Invalid decay range mass {} for parent '{}'.",
             rangeMass, GetParentName()));

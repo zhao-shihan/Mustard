@@ -38,11 +38,34 @@ namespace Mustard::Geant4X::inline DecayChannel {
 ///
 /// `IsOKWithParentMass` uses the same kinematic window as the sampler.  A
 /// non-negative parent mass is used literally, while a negative value selects
-/// the nominal parent mass.  If the parent mass equals the sum of the nominal
-/// daughter masses and no width acts, the channel returns zero-momentum
-/// products.  Closed channels and sampling failures emit a warning and return
-/// an empty product list.  Invalid construction arguments raise a fatal
-/// Geant4 exception.
+/// the nominal parent mass.  A daughter has an active width when its width
+/// exceeds `HadronDecayDataCommon::DynamicMassRelativeWidthThreshold()` times
+/// its nominal mass.  If no
+/// daughter has an active width, the daughter masses are fixed at their
+/// nominal values and the channel is open exactly for parent masses at or
+/// above the nominal daughter mass sum.  A zero decay range mass selects the
+/// Geant4 zero-width limit and forces nominal daughter masses even when a
+/// daughter has an active width.
+///
+/// For a no-width channel, a parent mass in the one-sided endpoint window
+/// `[sumNominal, sumNominal + tolerance]` returns deterministic zero-momentum
+/// endpoint products, where `tolerance` is
+/// `muc::tolerance<double>::at(parentMass, sumNominal)` (absolute machine
+/// epsilon plus a square-root-epsilon relative term).  The endpoint products
+/// carry their nominal masses at rest, so their total four-momentum is
+/// `(sumNominal, 0)` and the energy residual `parentMass - sumNominal` is at
+/// most `tolerance`; the residual vanishes at `parentMass == sumNominal`.
+/// The window is one-sided: a parent mass below `sumNominal` is closed even
+/// when `sumNominal - parentMass` is within `tolerance`.
+///
+/// In the other open cases the channel samples daughter masses and momenta.
+/// Failure paths are explicit: an unavailable parent returns a null pointer
+/// from `DecayIt`; a closed channel, a daughter-count violation, a sampling
+/// failure, or an unresolved daughter emits a Geant4 warning and returns an
+/// empty product list; a non-finite or negative decay range mass raises a
+/// fatal Geant4 exception; invalid construction arguments raise a fatal
+/// Geant4 exception.  A non-aborting exception handler observes these fatal
+/// notifications without terminating the process.
 class PhaseSpaceDecayChannel : public G4VDecayChannel {
 public:
     /// @brief Construct a phase-space decay channel from a daughter list.
@@ -50,7 +73,7 @@ public:
     /// @param br Branching ratio.
     /// @param daughterNames Daughter names in decay-product order; the span size is the daughter count, in [2, MaxDaughters()].
     /// @param verbose Verbose level.
-    /// @throws FatalException If the daughter count is outside [2, MaxDaughters()] or a name is empty.
+    /// @throws FatalException If the parent name or a daughter name is empty or the daughter count is outside [2, MaxDaughters()].
     PhaseSpaceDecayChannel(std::string_view parentName, double br,
                            std::span<const std::string_view> daughterNames, int verbose = 1);
     /// @brief Construct a phase-space decay channel from an initializer list of daughter names.
@@ -58,17 +81,26 @@ public:
     /// @param br Branching ratio.
     /// @param daughterNames Daughter names in decay-product order; the list size is the daughter count, in [2, MaxDaughters()].
     /// @param verbose Verbose level.
-    /// @throws FatalException If the daughter count is outside [2, MaxDaughters()] or a name is empty.
+    /// @throws FatalException If the parent name or a daughter name is empty or the daughter count is outside [2, MaxDaughters()].
     PhaseSpaceDecayChannel(std::string_view parentName, double br,
                            std::initializer_list<std::string_view> daughterNames, int verbose = 1);
 
     /// @brief Check whether the channel is open at the given parent mass.
     /// @param parentMass Parent mass; a negative value selects the nominal mass.
-    /// @return Whether the sampler can produce a kinematically valid decay.
+    /// @return Whether the sampler can produce a kinematically valid decay; for a no-width
+    ///         channel this is equivalent to the parent mass being at or above the nominal
+    ///         daughter mass sum, and the endpoint tolerance does not open the channel below it.
+    /// @throws FatalException If the decay range mass is not finite or is negative.
     auto IsOKWithParentMass(double parentMass) -> bool override;
     /// @brief Generate the decay products in the parent rest frame.
     /// @param parentMass Parent mass; a negative value selects the nominal mass.
-    /// @return Decay products, or an empty product list when the decay is closed or sampling fails.
+    /// @return Decay products; an empty product list when the decay is closed or sampling fails;
+    ///         a null pointer when the parent particle is unavailable.
+    /// @throws FatalException If the decay range mass is not finite or is negative.
+    /// @note For a no-width channel, a parent mass in the one-sided endpoint window
+    ///       `[sumNominal, sumNominal + tolerance]` returns deterministic zero-momentum
+    ///       endpoint products with nominal daughter masses; the energy residual
+    ///       `parentMass - sumNominal` is bounded by the endpoint tolerance.
     /// @note Geant4 clamps a daughter's dynamical mass to zero when its 4-momentum gives
     ///       a mass below 1e-5 MeV; the near-zero tail of a broad daughter such as
     ///       f0(500) is intentionally left unguarded here.
@@ -94,7 +126,6 @@ private:
 private:
     static constexpr int fgMinDaughters{2};
     static constexpr int fgMaxDaughters{12};
-    static constexpr double fgWithWidthRelativeThreshold{1.0e-3};
     static constexpr int fgMaxSamplingAttempts{1'000'000};
 };
 
