@@ -79,16 +79,38 @@ public:
     using typename VersatileEventGenerator<M, N, 3 * N - 4>::RandomState;
 
 public:
-    // Inherit constructor
-    using VersatileEventGenerator<M, N, 3 * N - 4>::VersatileEventGenerator;
+    /// @brief Construct GENBOD phase space generator
+    /// @param pdgID Array of final-state particle PDG IDs (index order preserved)
+    /// @param mass Array of final-state particle masses (index order preserved)
+    GENBOD(const std::array<int, N>& pdgID, const std::array<double, N>& mass);
 
     /// @brief Generate event in c.m. frame using precomputed random numbers
-    /// @param u Flat random numbers in 0--1
+    /// @param u Flat random numbers in [0, 1)
     /// @param pI Initial-state 4-momenta
     /// @return Generated event
     virtual auto operator()(const RandomState& u, InitialStateMomenta pI) -> Event override;
     // Avoid hiding other operator() overloads from base class
     using VersatileEventGenerator<M, N, 3 * N - 4>::operator();
+
+    /// @brief Get an upper bound on the event weight for a given c.m. energy
+    /// @param cmE Total c.m. energy
+    /// @return Upper bound on the event weight
+    /// @note Each two-body relative momentum is bounded by its maximum with the
+    /// parent invariant mass at its upper limit and the daughter at its lower limit.
+    /// The result is cached and reused when cmE and each final-state mass are
+    /// exactly equal to their cached values.
+    auto WeightUpperBound(double cmE) const -> double;
+    /// @brief Get an upper bound on the event weight for given initial-state momenta
+    /// @param pI Initial-state 4-momenta
+    /// @return Upper bound on the event weight
+    auto WeightUpperBound(const InitialStateMomenta& pI) const -> double;
+
+private:
+    mutable struct {
+        double value;
+        double cmE; // = 0 means uninitialized
+        std::array<double, N> mass;
+    } fWeightUpperBound;
 };
 
 } // namespace Mustard::inline Physics::inline Generator

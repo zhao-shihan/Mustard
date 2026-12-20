@@ -131,6 +131,12 @@ echo "  -> ./MustardTest TestFile"
 echo "  -> parexec ./MustardTest TestFile"
 parexec ./MustardTest TestFile
 
+echo "Running TestHadronDecay/TestHadronDecayQGSP..."
+echo "  -> ./MustardTest TestHadronDecay"
+./MustardTest TestHadronDecay
+echo "  -> ./MustardTest TestHadronDecayQGSP"
+./MustardTest TestHadronDecayQGSP
+
 echo "Running TestLinePointPOCA/TestLineLinePOCA/TestHelixAxisPOCA/TestHelixPointPOCA/TestHelixLinePOCA..."
 echo "  -> ./MustardTest TestLinePointPOCA"
 ./MustardTest TestLinePointPOCA

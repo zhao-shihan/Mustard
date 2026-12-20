@@ -16,9 +16,9 @@
 // You should have received a copy of the GNU General Public License along with
 // Mustard. If not, see <https://www.gnu.org/licenses/>.
 
-#include "Mustard/Geant4X/Decay/MesonDecayMakeSpin.h++"
+#include "Mustard/Geant4X/Decay/HadronDecayMakeSpin.h++"
 #include "Mustard/Geant4X/Management/Exception.h++"
-#include "Mustard/Geant4X/Physics/MesonDecayMakeSpinPhysics.h++"
+#include "Mustard/Geant4X/Physics/HadronDecayMakeSpinPhysics.h++"
 
 #include "G4ParticleDefinition.hh"
 #include "G4ParticleTable.hh"
@@ -28,21 +28,34 @@
 
 #include "fmt/format.h"
 
+#include <algorithm>
+
 namespace Mustard::Geant4X::inline Physics {
 
-MesonDecayMakeSpinPhysics::MesonDecayMakeSpinPhysics(int verbose) :
-    G4VPhysicsConstructor{"MesonDecayMakeSpinPhysics"} {
+HadronDecayMakeSpinPhysics::HadronDecayMakeSpinPhysics(int verbose) :
+    G4VPhysicsConstructor{"HadronDecayMakeSpinPhysics"} {
     verboseLevel = verbose;
 }
 
-auto MesonDecayMakeSpinPhysics::ConstructProcess() -> void {
+auto HadronDecayMakeSpinPhysics::ConstructProcess() -> void {
     const auto particleTable{G4ParticleTable::GetParticleTable()};
     const auto processTable{G4ProcessTable::GetProcessTable()};
-    const auto decayMakeSpin{new MesonDecayMakeSpin};
-    const auto registerDecayMakeSpin{[&](G4ParticleDefinition* particle) {
+    const auto decayMakeSpin{new HadronDecayMakeSpin};
+    for (auto&& hadron : fgMakeMuonSpinHadronList) {
+        const auto particle{particleTable->FindParticle(G4String{hadron})};
+        if (particle == nullptr) {
+            MasterException<JustWarning>(fmt::format(
+                "Hadron '{}' is not defined in the particle table; leaving the existing Decay process.", hadron));
+            continue;
+        }
+        if (particle->GetDecayTable() == nullptr) {
+            MasterException<JustWarning>(fmt::format(
+                "Hadron '{}' has no decay table; leaving the existing Decay process.", hadron));
+            continue;
+        }
         const auto manager{particle->GetProcessManager()};
         if (manager == nullptr) {
-            return;
+            continue;
         }
         if (const auto decay{processTable->FindProcess("Decay", particle)}) {
             manager->RemoveProcess(decay);
@@ -50,15 +63,12 @@ auto MesonDecayMakeSpinPhysics::ConstructProcess() -> void {
         manager->AddProcess(decayMakeSpin);
         manager->SetProcessOrdering(decayMakeSpin, idxPostStep);
         manager->SetProcessOrdering(decayMakeSpin, idxAtRest);
-    }};
-    // The charged mesons with a two-body muon-neutrino channel.
-    for (auto&& meson : fgMesonList) {
-        const auto particle{particleTable->FindParticle(G4String{meson})};
-        if (particle == nullptr) [[unlikely]] {
-            Exception<FatalException>(fmt::format("Meson '{}' is not defined in the particle table.", meson));
-        }
-        registerDecayMakeSpin(particle);
     }
+}
+
+auto HadronDecayMakeSpinPhysics::HadronCanMakeMuonSpin(const G4ParticleDefinition& particle) -> bool {
+    const std::string_view name{particle.GetParticleName()};
+    return std::find(fgMakeMuonSpinHadronList.begin(), fgMakeMuonSpinHadronList.end(), name) != fgMakeMuonSpinHadronList.end();
 }
 
 } // namespace Mustard::Geant4X::inline Physics

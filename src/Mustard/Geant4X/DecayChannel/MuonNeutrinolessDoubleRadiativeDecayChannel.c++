@@ -17,26 +17,25 @@
 // Mustard. If not, see <https://www.gnu.org/licenses/>.
 
 #include "Mustard/Geant4X/DecayChannel/MuonNeutrinolessDoubleRadiativeDecayChannel.h++"
-#include "Mustard/IO/PrettyLog.h++"
+#include "Mustard/Geant4X/Management/Exception.h++"
 
 #include "fmt/format.h"
 
-#include <stdexcept>
+#include <string_view>
 
 namespace Mustard::Geant4X::inline DecayChannel {
 
-MuonNeutrinolessDoubleRadiativeDecayChannel::MuonNeutrinolessDoubleRadiativeDecayChannel(const G4String& parentName, double br, int verbose) :
-    G4PhaseSpaceDecayChannel{parentName, br, 3, DaughterLeptonName(parentName), "gamma", "gamma"} {
-    SetVerboseLevel(verbose);
-}
+MuonNeutrinolessDoubleRadiativeDecayChannel::MuonNeutrinolessDoubleRadiativeDecayChannel(std::string_view parentName, double br, int verbose) :
+    PhaseSpaceDecayChannel(parentName, br, {DaughterLeptonName(parentName), "gamma", "gamma"}, verbose) {}
 
-auto MuonNeutrinolessDoubleRadiativeDecayChannel::DaughterLeptonName(const G4String& parentName) -> G4String {
+auto MuonNeutrinolessDoubleRadiativeDecayChannel::DaughterLeptonName(std::string_view parentName) -> std::string_view {
     if (parentName == "mu-") {
         return "e-";
     } else if (parentName == "mu+") {
         return "e+";
     } else {
-        Throw<std::invalid_argument>(fmt::format("Parent particle is not mu- or mu+ but {}.", parentName));
+        Exception<FatalException>(fmt::format("Parent particle is not mu- or mu+ but {}.", parentName));
+        return {};
     }
 }
 

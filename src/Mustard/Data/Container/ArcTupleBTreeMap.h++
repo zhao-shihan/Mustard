@@ -34,7 +34,7 @@ namespace Mustard::Data::inline Container {
 /// @tparam ACompare Key comparator type
 /// @tparam AAlloc Allocator type for key-value pairs
 template<typename AKey, Modelized M,
-         typename ACompare = gtl::Less<Key>,
+         typename ACompare = gtl::Less<AKey>,
          typename AAlloc = Allocator<std::pair<const AKey, ArcTuple<M>>>>
 class ArcTupleBTreeMap : public gtl::btree_map<AKey, ArcTuple<M>, ACompare, AAlloc> {
 public:
@@ -54,7 +54,7 @@ public:
 /// @tparam ACompare Key comparator type
 /// @tparam AAlloc Allocator type for key-value pairs
 template<typename AKey, Modelized M,
-         typename ACompare = gtl::Less<Key>,
+         typename ACompare = gtl::Less<AKey>,
          typename AAlloc = Allocator<std::pair<const AKey, ArcTuple<M>>>>
 class ArcTupleBTreeMultiMap : public gtl::btree_multimap<AKey, ArcTuple<M>, ACompare, AAlloc> {
 public:

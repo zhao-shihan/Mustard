@@ -20,6 +20,12 @@ namespace Mustard::inline Physics::inline Generator {
 
 template<int M, int N>
     requires(N >= 2)
+GENBOD<M, N>::GENBOD(const std::array<int, N>& pdgID, const std::array<double, N>& mass) :
+    VersatileEventGenerator<M, N, 3 * N - 4>{pdgID, mass},
+    fWeightUpperBound{} {}
+
+template<int M, int N>
+    requires(N >= 2)
 auto GENBOD<M, N>::operator()(const RandomState& u, InitialStateMomenta pI) -> Event {
     const auto cmE{this->CalculateCMEnergy(pI)};
     this->CheckCMEnergy(cmE);
@@ -48,11 +54,13 @@ auto GENBOD<M, N>::operator()(const RandomState& u, InitialStateMomenta pI) -> E
 
     using Mustard::MathConstant::pi;
     constexpr auto denomCoeff{2 * muc::pow(2 * pi, 2 * N + 1) * muc::factorial(N - 2)};
-    Event event{.weight = std::pow(cmEk, N - 2) / (denomCoeff * cmE), .pdgID = this->fPDGID, .p = {}};
+    Event event{.weight = muc::pow(cmEk, N - 2) / (denomCoeff * cmE), .pdgID = this->fPDGID, .p = {}};
     std::array<double, N> pRel;
     for (int i{}; i < N - 1; ++i) {
         constexpr auto relativeMomentum{[](double m12, double m1, double m2) {
-            return std::sqrt((m12 - m1 - m2) * (m12 + m1 + m2) * (m12 - m1 + m2) * (m12 + m1 - m2)) / (2 * m12);
+            // The Källén product can be slightly negative at a threshold due to roundoff.
+            const auto kallen{(m12 - m1 - m2) * (m12 + m1 + m2) * (m12 - m1 + m2) * (m12 + m1 - m2)};
+            return std::sqrt(std::max(0., kallen)) / (2 * m12);
         }};
         pRel[i] = relativeMomentum(invMass[i + 1], invMass[i], this->fMass[i + 1]);
         event.weight *= pRel[i];
@@ -94,6 +102,50 @@ auto GENBOD<M, N>::operator()(const RandomState& u, InitialStateMomenta pI) -> E
 
     this->BoostToLabFrame(beta, event.p);
     return event;
+}
+
+template<int M, int N>
+    requires(N >= 2)
+auto GENBOD<M, N>::WeightUpperBound(double cmE) const -> double {
+    this->CheckCMEnergy(cmE);
+    if (fWeightUpperBound.cmE > 0 and
+        cmE == fWeightUpperBound.cmE and this->fMass == fWeightUpperBound.mass) {
+        return fWeightUpperBound.value;
+    }
+
+    const auto delta{cmE - this->fSumMass};
+    const auto& mass{this->fMass};
+    std::array<double, N> cumulativeMass{};
+    cumulativeMass[0] = mass[0];
+    for (int i{1}; i < N; ++i) {
+        cumulativeMass[i] = cumulativeMass[i - 1] + mass[i];
+    }
+    // Work in log space to avoid intermediate overflow/underflow of products.
+    double logProduct{};
+    for (int i{}; i < N - 1; ++i) {
+        const auto parent{cumulativeMass[i + 1] + delta};
+        const auto log1{std::log(delta)};
+        const auto log2{std::log(2 * cumulativeMass[i + 1] + delta)};
+        const auto log3{std::log(delta + 2 * mass[i + 1])};
+        const auto log4{std::log(2 * cumulativeMass[i] + delta)};
+        logProduct += 0.5 * (log1 + log2 + log3 + log4) - std::log(2 * parent);
+    }
+
+    using Mustard::MathConstant::pi;
+    constexpr auto denomCoeff{2 * muc::pow(2 * pi, 2 * N + 1) * muc::factorial(N - 2)};
+    const auto logWeight{(N - 2) * std::log(delta) - std::log(denomCoeff) - std::log(cmE) + logProduct};
+    constexpr auto safetyFactor{1 + muc::default_rel_tol<double>};
+    const auto weightUpperBound{std::exp(logWeight) * safetyFactor};
+    fWeightUpperBound.value = weightUpperBound;
+    fWeightUpperBound.cmE = cmE;
+    fWeightUpperBound.mass = mass;
+    return weightUpperBound;
+}
+
+template<int M, int N>
+    requires(N >= 2)
+auto GENBOD<M, N>::WeightUpperBound(const InitialStateMomenta& pI) const -> double {
+    return WeightUpperBound(this->CalculateCMEnergy(pI));
 }
 
 } // namespace Mustard::inline Physics::inline Generator

@@ -28,7 +28,7 @@ MuoniumLFVDecayPhysicsMessenger::MuoniumLFVDecayPhysicsMessenger() :
     SingletonMessenger{},
     fAnnihilativeDecayBR{},
     fElectronPairDecayBR{} {
-    fAnnihilativeDecayBR = std::make_unique<G4UIcmdWithADouble>("/Mustard/Physics/AnnihilativeDecay/ElectronPairDecay/BR", this);
+    fAnnihilativeDecayBR = std::make_unique<G4UIcmdWithADouble>("/Mustard/Physics/AnnihilativeDecay/BR", this);
     fAnnihilativeDecayBR->SetGuidance("Set branching ratio for muonium annihilative decay channel.");
     fAnnihilativeDecayBR->SetParameterName("BR", false);
     fAnnihilativeDecayBR->SetRange("0 <= BR && BR <= 1");

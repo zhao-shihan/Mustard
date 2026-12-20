@@ -102,6 +102,7 @@ jobs:
           - TestExecutorSequential
           - TestFieldTypeName
           - TestFile-TestFile
+          - TestHadronDecay-TestHadronDecayQGSP
           - TestLinePointPOCA-TestLineLinePOCA-TestHelixAxisPOCA-TestHelixPointPOCA-TestHelixLinePOCA
           - TestMCMCGenerator
           - TestMPIEnv-TestMPIEnv
@@ -216,6 +217,10 @@ jobs:
                 "TestFile-TestFile")
                   ./MustardTest TestFile
                   parexec --use-hwthreads ./MustardTest TestFile
+                  ;;
+                "TestHadronDecay-TestHadronDecayQGSP")
+                  ./MustardTest TestHadronDecay
+                  ./MustardTest TestHadronDecayQGSP
                   ;;
                 "TestLinePointPOCA-TestLineLinePOCA-TestHelixAxisPOCA-TestHelixPointPOCA-TestHelixLinePOCA")
                   ./MustardTest TestLinePointPOCA

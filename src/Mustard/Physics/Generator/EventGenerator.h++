@@ -30,6 +30,7 @@
 #include <array>
 #include <limits>
 #include <stdexcept>
+#include <type_traits>
 #include <utility>
 
 namespace Mustard::inline Physics::inline Generator {
@@ -61,9 +62,13 @@ class EventGenerator;
 template<int M, int N>
 class EventGenerator<M, N> : public VirtualMoveOnlyBase {
 public:
+    /// @brief Number of initial-state particles as an integral constant type
+    using NInitialState = std::integral_constant<int, M>;
     /// @brief Initial-state 4-momentum (or container type when M>1)
     using InitialStateMomenta = std::conditional_t<M == 1, VectorLor,
                                                    std::array<VectorLor, M>>;
+    /// @brief Number of final-state particles as an integral constant type
+    using NFinalState = std::integral_constant<int, N>;
     /// @brief Final-state 4-momentum container type
     using FinalStateMomenta = std::array<VectorLor, N>;
     /// @brief Generated event type
@@ -135,13 +140,13 @@ public:
 
 public:
     /// @brief Generate event according to initial state using precomputed random numbers
-    /// @param u Flat random numbers in 0--1 (D values required)
+    /// @param u Flat random numbers in [0, 1) (D values required)
     /// @param pI Initial-state 4-momenta (maybe ignored, depend on specific generator)
     /// @return Generated event
     virtual auto operator()(const RandomState& u, InitialStateMomenta pI) -> Event = 0;
     /// @brief Generate event in c.m. frame using precomputed random numbers.
     /// This overload is intended for generators with fixed c.m. energy (e.g. decay).
-    /// @param u Flat random numbers in 0--1 (D values required)
+    /// @param u Flat random numbers in [0, 1) (D values required)
     /// @return Generated event
     auto operator()(const RandomState& u) -> Event;
 
