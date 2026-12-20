@@ -23,8 +23,7 @@ template<int M, int N>
 AcceptanceRejectionPhaseSpaceGenerator<M, N>::AcceptanceRejectionPhaseSpaceGenerator(const std::array<int, N>& pdgID, const std::array<double, N>& mass) :
     Base{},
     fGENBOD{pdgID, mass},
-    fRAMBO{pdgID, mass},
-    fNearThresholdKineticFractionThreshold{0.2} {}
+    fRAMBO{pdgID, mass} {}
 
 template<int M, int N>
     requires(N >= 2)
@@ -56,16 +55,6 @@ auto AcceptanceRejectionPhaseSpaceGenerator<M, N>::Mass(int i, double mass) -> v
 
 template<int M, int N>
     requires(N >= 2)
-auto AcceptanceRejectionPhaseSpaceGenerator<M, N>::NearThresholdKineticFractionThreshold(double threshold) -> void {
-    if (not std::isfinite(threshold) or threshold < 0 or threshold > 1) {
-        PrintError(fmt::format("Near-threshold kinetic fraction threshold must be in [0, 1] (got {}), not setting it.", threshold));
-        return;
-    }
-    fNearThresholdKineticFractionThreshold = threshold;
-}
-
-template<int M, int N>
-    requires(N >= 2)
 auto AcceptanceRejectionPhaseSpaceGenerator<M, N>::operator()(muc::rng_ref rng, InitialStateMomenta pI) -> Event {
     if constexpr (N == 2) {
         // GENBOD has a constant weight for N = 2, so no rejection is needed.
@@ -77,17 +66,50 @@ auto AcceptanceRejectionPhaseSpaceGenerator<M, N>::operator()(muc::rng_ref rng, 
             AcceptanceRejectionGenerator unweighted{generator};
             return unweighted(rng, pI);
         }};
-        if constexpr (N >= 5) {
-            return generateUnitWeight(fRAMBO);
-        } else {
-            const auto cmE{this->CalculateCMEnergy(pI)};
-            const auto kineticFraction{(cmE - fGENBOD.SumMass()) / cmE};
-            if (kineticFraction < fNearThresholdKineticFractionThreshold) {
-                return generateUnitWeight(fGENBOD);
+        const auto cmE{this->CalculateCMEnergy(pI)};
+        const auto excessEnergyFraction{(cmE - fGENBOD.SumMass()) / cmE};
+        if (excessEnergyFraction < ExcessEnergyFractionThreshold()) {
+            return generateUnitWeight(fGENBOD);
+        }
+        return generateUnitWeight(fRAMBO);
+    }
+}
+
+template<int M, int N>
+    requires(N >= 2)
+auto AcceptanceRejectionPhaseSpaceGenerator<M, N>::ExcessEnergyFractionThreshold() const -> double {
+    // Empirical values from timing benchmarks of GENBOD and RAMBO
+    // acceptance-rejection generation over representative multiplicity and mass
+    // configurations. They affect sampling efficiency only.
+    constexpr auto thresholdCoefficient{4.5};
+    constexpr auto thresholdExponent{1.8};
+    constexpr auto massRatioThreshold{10.0};
+    constexpr auto fourBodyThreshold{0.01};
+
+    if constexpr (N == 4) {
+        int nMassive{};
+        int nMassless{};
+        double minMass{};
+        double maxMass{};
+        for (auto&& mass : std::as_const(fGENBOD.Mass())) {
+            if (mass > 0) {
+                if (nMassive == 0 or mass < minMass) {
+                    minMass = mass;
+                }
+                if (mass > maxMass) {
+                    maxMass = mass;
+                }
+                ++nMassive;
+            } else if (mass == 0) {
+                ++nMassless;
             }
-            return generateUnitWeight(fRAMBO);
+        }
+        if (nMassive == 2 and nMassless == 2 and maxMass > massRatioThreshold * minMass) {
+            return fourBodyThreshold;
         }
     }
+
+    return thresholdCoefficient * std::pow(N, -thresholdExponent);
 }
 
 } // namespace Mustard::inline Physics::inline Generator

@@ -39,7 +39,9 @@
 #include <array>
 #include <cmath>
 #include <cstdlib>
+#include <iterator>
 #include <stdexcept>
+#include <utility>
 
 namespace Mustard::Testing {
 
@@ -86,18 +88,62 @@ auto TestPhaseSpaceGenerator::Main(int argc, char* argv[]) const -> int {
         }
     }};
 
-    const auto CheckAcceptanceRejectionPhaseSpaceGenerator{[](auto& generator, double cmE) {
+    const auto CheckPhaseSpaceEvent{[](const auto& event, const auto& generator, const Mustard::VectorLor& initialSum) {
+        if (event.weight != 1) {
+            Throw<std::runtime_error>("Acceptance-rejection phase-space generator returned a non-unit weight.");
+        }
+        if (event.pdgID != generator.PDGID()) {
+            Throw<std::runtime_error>("Acceptance-rejection phase-space generator returned unexpected final-state PDG IDs.");
+        }
+        if (not std::ranges::all_of(event.p, [](auto&& p) {
+                return std::isfinite(p.e()) and std::isfinite(p.px()) and
+                       std::isfinite(p.py()) and std::isfinite(p.pz());
+            })) {
+            Throw<std::runtime_error>("Acceptance-rejection phase-space generator produced a non-finite event.");
+        }
+        auto finalSum{Mustard::VectorLor{}};
+        for (auto&& p : std::as_const(event.p)) {
+            finalSum += p;
+        }
+        // RAMBO rescales momenta with a root finder whose default relative
+        // tolerance is about 1e-8, so allow several times that margin here.
+        const auto momentumTolerance{1e-7 * std::max(1., initialSum.e())};
+        const auto delta{finalSum - initialSum};
+        if (std::abs(delta.e()) > momentumTolerance or
+            std::abs(delta.px()) > momentumTolerance or
+            std::abs(delta.py()) > momentumTolerance or
+            std::abs(delta.pz()) > momentumTolerance) {
+            Throw<std::runtime_error>("Acceptance-rejection phase-space generator violated four-momentum conservation.");
+        }
+        for (auto i{0}; i < ssize(event.p); ++i) {
+            const auto mass{generator.Mass(i)};
+            const auto& p{event.p[i]};
+            if (not(p.e() > 0)) {
+                Throw<std::runtime_error>("Acceptance-rejection phase-space generator produced a non-positive-energy particle.");
+            }
+            const auto massScale{std::max({muc::pow(p.e(), 2), mass * mass, 1e-12})};
+            if (std::abs(p.m2() - mass * mass) > 1e-9 * massScale) {
+                Throw<std::runtime_error>("Acceptance-rejection phase-space generator produced an off-shell particle.");
+            }
+        }
+    }};
+
+    const auto CheckAcceptanceRejectionPhaseSpaceGenerator{[&](auto& generator, double cmE) {
+        const Mustard::VectorLor initialSum{cmE, {}};
         for (int i{}; i < 100; ++i) {
-            const auto event{generator(Mustard::VectorLor{cmE, {}})};
-            if (event.weight != 1) {
-                Throw<std::runtime_error>("Acceptance-rejection phase-space generator returned a non-unit weight.");
-            }
-            if (not std::ranges::all_of(event.p, [](auto&& p) {
-                    return std::isfinite(p.e()) and std::isfinite(p.px()) and
-                           std::isfinite(p.py()) and std::isfinite(p.pz());
-                })) {
-                Throw<std::runtime_error>("Acceptance-rejection phase-space generator produced a non-finite event.");
-            }
+            const auto event{generator(initialSum)};
+            CheckPhaseSpaceEvent(event, generator, initialSum);
+        }
+    }};
+
+    const auto CheckAcceptanceRejectionPhaseSpaceGeneratorWithInitialMomenta{[&](auto& generator, const auto& initialMomenta) {
+        Mustard::VectorLor initialSum{};
+        for (auto&& p : std::as_const(initialMomenta)) {
+            initialSum += p;
+        }
+        for (int i{}; i < 100; ++i) {
+            const auto event{generator(initialMomenta)};
+            CheckPhaseSpaceEvent(event, generator, initialSum);
         }
     }};
 
@@ -106,13 +152,6 @@ auto TestPhaseSpaceGenerator::Main(int argc, char* argv[]) const -> int {
             {211, -211},
             {0.1, 0.2 }
         };
-        if (not(std::abs(generator.NearThresholdKineticFractionThreshold() - 0.2) < 1e-15)) {
-            Throw<std::runtime_error>("Invalid default near-threshold kinetic fraction threshold.");
-        }
-        generator.NearThresholdKineticFractionThreshold(0.5);
-        if (not(std::abs(generator.NearThresholdKineticFractionThreshold() - 0.5) < 1e-15)) {
-            Throw<std::runtime_error>("Failed to set near-threshold kinetic fraction threshold.");
-        }
         generator.PDGID({-211, 211});
         if (generator.PDGID(0) != -211 or generator.PDGID(1) != 211) {
             Throw<std::runtime_error>("Failed to set final-state PDG IDs.");
@@ -132,11 +171,9 @@ auto TestPhaseSpaceGenerator::Main(int argc, char* argv[]) const -> int {
             {211, 321, 2212},
             {0.2, 0.1, 0.1 }
         };
+        // Excess energy fractions 0.6 and 0.8 straddle the threshold 4.5 * 3^-1.8.
         CheckAcceptanceRejectionPhaseSpaceGenerator(generator, 1.0);
-        generator.NearThresholdKineticFractionThreshold(0.0);
-        CheckAcceptanceRejectionPhaseSpaceGenerator(generator, 1.0);
-        generator.NearThresholdKineticFractionThreshold(1.0);
-        CheckAcceptanceRejectionPhaseSpaceGenerator(generator, 1.0);
+        CheckAcceptanceRejectionPhaseSpaceGenerator(generator, 2.0);
     }
 
     {
@@ -144,8 +181,78 @@ auto TestPhaseSpaceGenerator::Main(int argc, char* argv[]) const -> int {
             {211, 321, 2212, 211},
             {0.2, 0.1, 0.1,  0.2}
         };
-        generator.NearThresholdKineticFractionThreshold(1.0);
+        // Excess energy fractions 0.25 and 0.7 straddle the threshold 4.5 * 4^-1.8.
+        CheckAcceptanceRejectionPhaseSpaceGenerator(generator, 0.8);
         CheckAcceptanceRejectionPhaseSpaceGenerator(generator, 2.0);
+    }
+
+    {
+        Mustard::AcceptanceRejectionPhaseSpaceGenerator<1, 4> generator{
+            {211, -11,    12,  22 },
+            {0.2, 0.0005, 0.0, 0.0}
+        };
+        // Two massive and two massless daughters with mass ratio 400 use the threshold 0.01.
+        CheckAcceptanceRejectionPhaseSpaceGenerator(generator, 0.202);
+        CheckAcceptanceRejectionPhaseSpaceGenerator(generator, 0.3);
+    }
+
+    {
+        Mustard::AcceptanceRejectionPhaseSpaceGenerator<1, 4> generator{
+            {11,       -11,      22,  22 },
+            {0.000511, 0.000511, 0.0, 0.0}
+        };
+        // Equal-mass massive daughters do not use the N = 4 mass-ratio exception.
+        CheckAcceptanceRejectionPhaseSpaceGenerator(generator, 0.0012);
+        CheckAcceptanceRejectionPhaseSpaceGenerator(generator, 0.003);
+    }
+
+    {
+        Mustard::AcceptanceRejectionPhaseSpaceGenerator<1, 4> generator{
+            {211,  -11,   12,  22 },
+            {0.25, 2.475, 0.0, 0.0}
+        };
+        const auto sumMass{generator.SumMass()};
+        // The massive-daughter mass ratio 9.9 is not above 10, so the generic
+        // threshold 4.5 * 4^-1.8 applies. Excess energy fractions 0.2 and 0.005
+        // are both below this threshold.
+        CheckAcceptanceRejectionPhaseSpaceGenerator(generator, sumMass / 0.8);
+        CheckAcceptanceRejectionPhaseSpaceGenerator(generator, sumMass / 0.995);
+    }
+
+    {
+        Mustard::AcceptanceRejectionPhaseSpaceGenerator<1, 4> generator{
+            {211,  -11, 12,  22 },
+            {0.25, 2.5, 0.0, 0.0}
+        };
+        const auto sumMass{generator.SumMass()};
+        // The massive-daughter mass ratio 10 does not satisfy m_max / m_min > 10,
+        // so the generic threshold 4.5 * 4^-1.8 applies. Excess energy fractions
+        // 0.2 and 0.005 are both below this threshold.
+        CheckAcceptanceRejectionPhaseSpaceGenerator(generator, sumMass / 0.8);
+        CheckAcceptanceRejectionPhaseSpaceGenerator(generator, sumMass / 0.995);
+    }
+
+    {
+        Mustard::AcceptanceRejectionPhaseSpaceGenerator<1, 4> generator{
+            {211,  -11,   12,  22 },
+            {0.25, 2.525, 0.0, 0.0}
+        };
+        const auto sumMass{generator.SumMass()};
+        // The massive-daughter mass ratio 10.1 is above 10, so the N = 4
+        // exception threshold 0.01 applies. Excess energy fractions 0.2 and
+        // 0.005 straddle this threshold.
+        CheckAcceptanceRejectionPhaseSpaceGenerator(generator, sumMass / 0.8);
+        CheckAcceptanceRejectionPhaseSpaceGenerator(generator, sumMass / 0.995);
+    }
+
+    {
+        Mustard::AcceptanceRejectionPhaseSpaceGenerator<1, 4> generator{
+            {22,  22,  22,  22 },
+            {0.0, 0.0, 0.0, 0.0}
+        };
+        // All-massless daughters do not form a massive pair, so the N = 4
+        // mass-ratio exception does not apply and eta = 1 selects RAMBO.
+        CheckAcceptanceRejectionPhaseSpaceGenerator(generator, 1.0);
     }
 
     {
@@ -165,6 +272,29 @@ auto TestPhaseSpaceGenerator::Main(int argc, char* argv[]) const -> int {
                 Throw<std::runtime_error>("Failed to propagate backend configuration to RAMBO.");
             }
         }
+        // Excess energy fractions 0.3 and 0.125 straddle the threshold 4.5 * 5^-1.8.
+        CheckAcceptanceRejectionPhaseSpaceGenerator(generator, 1.0);
+        CheckAcceptanceRejectionPhaseSpaceGenerator(generator, 0.8);
+    }
+
+    {
+        Mustard::AcceptanceRejectionPhaseSpaceGenerator<1, 6> generator{
+            {211, 211, 211, 211, 211, 211},
+            {0.1, 0.1, 0.1, 0.1, 0.1, 0.1}
+        };
+        const auto sumMass{generator.SumMass()};
+        // Excess energy fractions 0.1 and 0.3 straddle the N = 6 threshold
+        // 4.5 * 6^-1.8.
+        CheckAcceptanceRejectionPhaseSpaceGenerator(generator, sumMass / 0.9);
+        CheckAcceptanceRejectionPhaseSpaceGenerator(generator, sumMass / 0.7);
+    }
+
+    {
+        Mustard::AcceptanceRejectionPhaseSpaceGenerator<1, 8> generator{
+            {22,  22,  22,  22,  22,  22,  22,  22 },
+            {0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0}
+        };
+        // High-multiplicity all-massless final state; eta = 1 selects RAMBO.
         CheckAcceptanceRejectionPhaseSpaceGenerator(generator, 1.0);
     }
 
@@ -177,18 +307,35 @@ auto TestPhaseSpaceGenerator::Main(int argc, char* argv[]) const -> int {
             Mustard::VectorLor{0.5, {}},
             Mustard::VectorLor{0.5, {}}
         };
-        for (int i{}; i < 100; ++i) {
-            const auto event{generator(pI)};
-            if (event.weight != 1) {
-                Throw<std::runtime_error>("Acceptance-rejection phase-space generator returned a non-unit weight for M>1.");
-            }
-            if (not std::ranges::all_of(event.p, [](auto&& p) {
-                    return std::isfinite(p.e()) and std::isfinite(p.px()) and
-                           std::isfinite(p.py()) and std::isfinite(p.pz());
-                })) {
-                Throw<std::runtime_error>("Acceptance-rejection phase-space generator produced a non-finite event for M>1.");
-            }
-        }
+        CheckAcceptanceRejectionPhaseSpaceGeneratorWithInitialMomenta(generator, pI);
+    }
+
+    {
+        Mustard::AcceptanceRejectionPhaseSpaceGenerator<2, 3> generator{
+            {211, 321, 2212},
+            {0.2, 0.1, 0.1 }
+        };
+        const std::array<Mustard::VectorLor, 2> pI{
+            Mustard::VectorLor{0.5, {}},
+            Mustard::VectorLor{0.5, {}}
+        };
+        // Excess energy fraction 0.6 is below the N = 3 threshold 4.5 * 3^-1.8.
+        CheckAcceptanceRejectionPhaseSpaceGeneratorWithInitialMomenta(generator, pI);
+    }
+
+    {
+        Mustard::AcceptanceRejectionPhaseSpaceGenerator<2, 3> generator{
+            {211, -11, 22 },
+            {0.2, 0.1, 0.0}
+        };
+        const std::array<Mustard::VectorLor, 2> pI{
+            Mustard::VectorLor{1.0, {0.6, 0.0, 0.8} },
+            Mustard::VectorLor{1.0, {-0.6, 0.0, 0.8}}
+        };
+        // The initial state has a non-zero total momentum and c.m. energy 1.2;
+        // the excess energy fraction 0.75 is above the N = 3 threshold
+        // 4.5 * 3^-1.8.
+        CheckAcceptanceRejectionPhaseSpaceGeneratorWithInitialMomenta(generator, pI);
     }
 
     {
@@ -353,6 +500,58 @@ auto TestPhaseSpaceGenerator::Main(int argc, char* argv[]) const -> int {
     Mustard::RAMBO<1, 4> ramboLc2PiKPPi({211, -321, 2212, 211}, {mPi, mK, mP, mPi});
     CheckWeightUpperBound(genbodLc2PiKPPi, mLc);
     CheckWeightUpperBound(ramboLc2PiKPPi, mLc);
+
+    {
+        Mustard::AcceptanceRejectionPhaseSpaceGenerator<1, 3> generator{
+            {111, 111, 111},
+            {0.1, 0.1, 0.1}
+        };
+        const auto threshold{generator.SumMass()};
+        bool rejected{};
+        try {
+            [[maybe_unused]] const auto event{generator(Mustard::Env::RandomEngine(), {threshold, {}})};
+        } catch (const std::domain_error&) {
+            rejected = true;
+        }
+        if (not rejected) {
+            Throw<std::runtime_error>("Phase-space generator accepted an exactly threshold c.m. energy.");
+        }
+        rejected = false;
+        try {
+            [[maybe_unused]] const auto event{generator(Mustard::Env::RandomEngine(), {threshold * 0.9, {}})};
+        } catch (const std::domain_error&) {
+            rejected = true;
+        }
+        if (not rejected) {
+            Throw<std::runtime_error>("Phase-space generator accepted a c.m. energy below the sum of final-state masses.");
+        }
+        Mustard::GENBOD<1, 3> genbod{
+            {111, 111, 111},
+            {0.1, 0.1, 0.1}
+        };
+        rejected = false;
+        try {
+            [[maybe_unused]] const auto event{genbod(Mustard::Env::RandomEngine(), {threshold, {}})};
+        } catch (const std::domain_error&) {
+            rejected = true;
+        }
+        if (not rejected) {
+            Throw<std::runtime_error>("GENBOD accepted an exactly threshold c.m. energy.");
+        }
+        Mustard::RAMBO<1, 5> rambo{
+            {211, 321, 2212, 211, 22 },
+            {0.2, 0.1, 0.1,  0.2, 0.0}
+        };
+        rejected = false;
+        try {
+            [[maybe_unused]] const auto event{rambo(Mustard::Env::RandomEngine(), {rambo.SumMass(), {}})};
+        } catch (const std::domain_error&) {
+            rejected = true;
+        }
+        if (not rejected) {
+            Throw<std::runtime_error>("RAMBO accepted an exactly threshold c.m. energy.");
+        }
+    }
 
     return EXIT_SUCCESS;
 }

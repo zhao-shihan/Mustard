@@ -18,7 +18,6 @@
 
 #pragma once
 
-#include "Mustard/IO/PrettyLog.h++"
 #include "Mustard/Physics/Generator/AcceptanceRejectionGenerator.h++"
 #include "Mustard/Physics/Generator/EventGenerator.h++"
 #include "Mustard/Physics/Generator/GENBOD.h++"
@@ -26,25 +25,37 @@
 
 #include "muc/random"
 
-#include "fmt/format.h"
-
 #include <array>
 #include <cmath>
+#include <utility>
 
 namespace Mustard::inline Physics::inline Generator {
 
 /// @brief N-body phase-space generator producing unit-weight events.
 ///
-/// The weighted phase-space backend is selected automatically:
-/// - GENBOD is used for N = 2.
-/// - RAMBO is used for N >= 5.
-/// - For N = 3 or 4, GENBOD is used when the kinetic energy fraction
+/// The weighted phase-space backend is selected automatically from the
+/// final-state masses and the c.m. energy. Both backends sample the same
+/// phase-space distribution, so the selection affects sampling efficiency
+/// only.
+/// - GENBOD is used for N = 2, where its event weight is constant and no
+///   rejection is needed.
+/// - For N >= 3, GENBOD is used when the excess energy fraction
 ///   @f[
 ///   \eta = \frac{E_{\mathrm{cm}} - \sum_i m_i}{E_{\mathrm{cm}}}
 ///   @f]
-///   is below the configured threshold, and RAMBO is used otherwise.
+///   is strictly below a multiplicity-dependent threshold, and RAMBO is used
+///   otherwise (at or above the threshold). The threshold is @f$ 0.01 @f$ for
+///   N = 4 with exactly two massive daughters (@f$ m_i > 0 @f$) and two
+///   massless daughters (@f$ m_i = 0 @f$) when the ratio of the largest to the
+///   smallest massive mass satisfies
+///   @f$ \max_{i:\,m_i>0} m_i / \min_{i:\,m_i>0} m_i > 10 @f$; otherwise it is
+///   @f$ 4.5 N^{-1.8} @f$.
 ///
-/// The default threshold is 0.2. Every returned event has weight 1.
+/// The threshold parameters are empirical values chosen from timing benchmarks
+/// of GENBOD and RAMBO acceptance-rejection generation over representative
+/// multiplicity and mass configurations.
+///
+/// Every returned event has weight 1.
 ///
 /// @tparam M Number of initial-state particles (M >= 1).
 /// @tparam N Number of final-state particles (N >= 2).
@@ -104,14 +115,6 @@ public:
     /// @param mass Particle mass.
     auto Mass(int i, double mass) -> void;
 
-    /// @brief Get the near-threshold kinetic fraction threshold.
-    /// @return Threshold on the kinetic energy fraction for N = 3 or 4.
-    auto NearThresholdKineticFractionThreshold() const -> double { return fNearThresholdKineticFractionThreshold; }
-    /// @brief Set the near-threshold kinetic fraction threshold.
-    /// @param threshold Threshold on the kinetic energy fraction, in [0, 1].
-    /// @note This setting only affects N = 3 or 4.
-    auto NearThresholdKineticFractionThreshold(double threshold) -> void;
-
     /// @brief Generate a unit-weight event.
     /// @param rng Reference to a random number engine.
     /// @param pI Initial-state 4-momenta.
@@ -121,9 +124,13 @@ public:
     using Base::operator();
 
 private:
-    GENBOD<M, N> fGENBOD;                          ///< GENBOD backend.
-    RAMBO<M, N> fRAMBO;                            ///< RAMBO backend.
-    double fNearThresholdKineticFractionThreshold; ///< Threshold on kinetic energy fraction.
+    /// @brief Get the excess energy fraction threshold for the current configuration.
+    /// @return Threshold on the excess energy fraction.
+    auto ExcessEnergyFractionThreshold() const -> double;
+
+private:
+    GENBOD<M, N> fGENBOD; ///< GENBOD backend.
+    RAMBO<M, N> fRAMBO;   ///< RAMBO backend.
 };
 
 } // namespace Mustard::inline Physics::inline Generator
