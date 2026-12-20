@@ -30,20 +30,24 @@ Geant4ReferencePhysicsListModule<ADefault>::Geant4ReferencePhysicsListModule(gsl
 }
 
 template<muc::ceta_string ADefault>
-auto Geant4ReferencePhysicsListModule<ADefault>::PhysicsList() -> G4VModularPhysicsList* {
+auto Geant4ReferencePhysicsListModule<ADefault>::PhysicsList() -> gsl::owner<G4VModularPhysicsList*> {
     if (fReferencePhysicsList) {
         return fReferencePhysicsList;
     }
 
-    const auto physicsList{TheCLI()->get("--physics-list")};
+    const auto physicsListName{TheCLI()->get("--physics-list")};
     G4PhysListFactory physicsListFactory{muc::to_underlying(Env::BasicEnv::Instance().VerboseLevel())};
 
-    if (not physicsListFactory.IsReferencePhysList(physicsList)) {
-        Throw<std::runtime_error>(fmt::format("{} is not a reference physics list.", physicsList));
+    if (not physicsListFactory.IsReferencePhysList(physicsListName)) {
+        Throw<std::runtime_error>(fmt::format("{} is not a reference physics list.", physicsListName));
     }
 
-    fReferencePhysicsList = physicsListFactory.GetReferencePhysList(physicsList);
-    return fReferencePhysicsList;
+    const auto physicsList{physicsListFactory.GetReferencePhysList(physicsListName)};
+    if (physicsList == nullptr) {
+        Throw<std::runtime_error>(fmt::format("Failed to create reference physics list '{}'.", physicsListName));
+    }
+    fReferencePhysicsList = physicsList;
+    return physicsList;
 }
 
 } // namespace Mustard::CLI::inline Module

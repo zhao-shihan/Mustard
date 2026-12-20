@@ -53,14 +53,15 @@ public:
     Geant4ReferencePhysicsListModule(gsl::not_null<CLI<>*> cli);
 
     /// @brief Get or create the physics list from the --physics-list argument.
-    /// @return Pointer to the constructed G4VModularPhysicsList.
-    /// @throws std::runtime_error if the selected list is not a valid reference physics list.
+    /// @return Owning pointer to the constructed G4VModularPhysicsList; ownership is
+    ///         transferred to the caller, normally forwarded to G4RunManager.
+    /// @throws std::runtime_error if the selected list is not a valid reference physics list or cannot be created.
     ///
     /// The result is cached; subsequent calls return the same pointer.
-    auto PhysicsList() -> G4VModularPhysicsList*;
+    auto PhysicsList() -> gsl::owner<G4VModularPhysicsList*>;
 
 private:
-    G4VModularPhysicsList* fReferencePhysicsList; ///< Cached physics list, or nullptr if not yet created.
+    G4VModularPhysicsList* fReferencePhysicsList; ///< Non-owning cache of the physics list, or nullptr if not yet created.
 };
 
 } // namespace Mustard::CLI::inline Module
