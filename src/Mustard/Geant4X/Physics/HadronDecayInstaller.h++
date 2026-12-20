@@ -41,8 +41,8 @@ namespace Mustard::Geant4X::inline Physics {
 /// The installer is deliberately independent of the physics list: absent
 /// particles are skipped with a warning, and a post-install check warns about
 /// residual live-table issues on an unvalidated physics list instead of
-/// failing closed. Missing expected states and live-table issues are warnings;
-/// corrupted table data is still fatal.
+/// failing closed. Missing expected states and installed-table issues are
+/// warnings; corrupted table data is still fatal.
 ///
 /// Ownership is raw and non-owning. Both the captured original tables and the
 /// replacement tables are retained for the process lifetime; the installer
@@ -91,9 +91,17 @@ private:
     };
 
     struct CheckResult {
+        /// @brief Number of live tables (structural context).
         int totalTables{};
+        /// @brief Number of live hadron tables (structural context).
         int hadronTables{};
+        /// @brief Number of live short-lived tables (structural context).
         int shortLivedTables{};
+        /// @brief Number of replacement tables checked for issues.
+        int installedTables{};
+        /// @brief Number of replacement hadron tables checked for issues.
+        int installedHadron{};
+        /// @brief Issue counts below cover only the replacement tables installed by this installer.
         int emptyTables{};
         int zeroBRTables{};
         int noOpenNominal{};
@@ -103,7 +111,7 @@ private:
     };
 
     static auto CheckLiveTable(const G4ParticleDefinition& particle, const G4DecayTable& table) -> TableCheck;
-    static auto CheckLiveTables() -> CheckResult;
+    auto CheckLiveTables() -> CheckResult;
 
 private:
     struct AppliedTable {

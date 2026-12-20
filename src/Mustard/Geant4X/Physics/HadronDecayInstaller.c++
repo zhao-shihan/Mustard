@@ -350,10 +350,10 @@ auto HadronDecayInstaller::CheckAndWarn() -> void {
     }
     if (fCheck.noOpenNominal > 0 or fCheck.noOpenFloor > 0 or fCheck.shortLivedLimitViolations > 0 or fCheck.unknownClasses > 0) {
         MasterException<JustWarning>(fmt::format(
-            "Post-install check of {} live decay tables ({} hadron) found {} no-open at nominal mass, "
+            "Post-install check of {} installed decay tables ({} hadron) found {} no-open at nominal mass, "
             "{} no-open at the dynamic floor, {} short-lived limit violation(s), and {} unknown-class table(s); "
-            "this physics list is not fail-closed.",
-            fCheck.totalTables, fCheck.hadronTables, fCheck.noOpenNominal, fCheck.noOpenFloor,
+            "the installed tables are not fail-closed.",
+            fCheck.installedTables, fCheck.installedHadron, fCheck.noOpenNominal, fCheck.noOpenFloor,
             fCheck.shortLivedLimitViolations, fCheck.unknownClasses));
     }
 }
@@ -563,6 +563,20 @@ auto HadronDecayInstaller::CheckLiveTables() -> CheckResult {
         if (particle->IsShortLived()) {
             ++result.shortLivedTables;
         }
+    }
+    // Issue checks are limited to the replacement tables installed by this
+    // installer; unrelated live G4-default tables belong to the physics list
+    // and must not trigger warnings here.
+    for (auto&& entry : std::as_const(fApplied)) {
+        const auto table{entry.replacement};
+        if (table == nullptr) {
+            continue;
+        }
+        ++result.installedTables;
+        const std::string_view particleType{entry.particle->GetParticleType()};
+        if (particleType == "meson" or particleType == "baryon") {
+            ++result.installedHadron;
+        }
         const auto entries{table->entries()};
         if (entries == 0) {
             ++result.emptyTables;
@@ -571,7 +585,7 @@ auto HadronDecayInstaller::CheckLiveTables() -> CheckResult {
             ++result.noOpenFloor;
             continue;
         }
-        const auto check{CheckLiveTable(*particle, *table)};
+        const auto check{CheckLiveTable(*entry.particle, *table)};
         if (check.sumBR <= 0.0) {
             ++result.zeroBRTables;
         }
