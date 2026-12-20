@@ -130,9 +130,6 @@ auto HadronDecayInstaller::Install() -> void {
                 continue;
             }
             const auto original{particle->GetDecayTable()};
-            if (original == nullptr) {
-                installWarnings.push_back(fmt::format("State '{}' has no original decay table; restore will clear it.", name));
-            }
             Pending entry{
                 {particle, original, nullptr, state.channelCount, generated},
                 std::move(replacement)
@@ -339,13 +336,6 @@ auto HadronDecayInstaller::CheckAndWarn() -> void {
     fCheck = CheckLiveTables();
     fCheckValid = true;
 
-    const auto compiledVersion{CompileTimeG4Version()};
-    const std::string headerVersion{HadronDecayDataCommon::G4Version()};
-    if (Env::VerboseLevelReach<'I'>() and compiledVersion != headerVersion) {
-        MasterException<JustWarning>(fmt::format(
-            "Compiled Geant4 {} differs from the header snapshot version {}; the tables are installed anyway.",
-            compiledVersion, headerVersion));
-    }
     if (not fSkipped.empty()) {
         MasterException<JustWarning>(fmt::format(
             "Skipped {} expected state(s) because of the live particle table; "
@@ -354,7 +344,7 @@ auto HadronDecayInstaller::CheckAndWarn() -> void {
     }
     if (not fInstallWarnings.empty()) {
         MasterException<JustWarning>(fmt::format(
-            "{} installation warning(s) about particle encoding, short-lived flag, or original-table differences; "
+            "{} installation warning(s) about particle encoding or short-lived flag differences; "
             "run /Mustard/Physics/HadronDecay/Status for the list.",
             ssize(fInstallWarnings)));
     }
