@@ -41,7 +41,7 @@ namespace Mustard::inline Utility {
 ///   - a CLHEPX::Random::AsHepRandomEngine referring to it, as CLHEP's global engine,
 ///   - a ROOTX::Math::AsTRandom referring to it, as ROOT's gRandom.
 ///
-/// The engine to install is @p engine, a Xoshiro256** engine if it is empty,
+/// The engine to install is @p engine, a Xoshiro512++ engine if it is empty,
 /// unless the Monte Carlo CLI module is present and its --rng option is given,
 /// in which case the option selects the engine. Then the engine is seeded from
 /// that module's --seed option, if the option is given, and is finally reseeded
@@ -61,7 +61,7 @@ public:
     /// @param cli CLI object whose Monte Carlo module configures the engine (optional)
     explicit RandomEngineInstaller(muc::optional_ref<const CLI::CLI<>> cli = {});
     /// @brief Initialize with a given engine, or the one --rng selects.
-    /// @param engine Engine to install; a Xoshiro256** engine if empty, and
+    /// @param engine Engine to install; a Xoshiro512++ engine if empty, and
     /// overridden when the --rng option is given
     /// @param cli CLI object whose Monte Carlo module configures the engine (optional)
     explicit RandomEngineInstaller(std::optional<muc::any_rng> engine, muc::optional_ref<const CLI::CLI<>> cli = {});

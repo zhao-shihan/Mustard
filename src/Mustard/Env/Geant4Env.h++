@@ -23,16 +23,20 @@
 #include "Mustard/Env/MPIMonteCarloEnv.h++"
 #include "Mustard/Env/ObjectRegistry/PassiveSingleton.h++"
 
+#include "muc/random"
+
 #include <concepts>
+#include <optional>
 
 namespace Mustard::Env {
 
 /// @brief Geant4-specialized MPI Monte Carlo environment.
 /// @details Inherits the full MPI distribution and Monte Carlo random engine
-/// capabilities via `MPIMonteCarloEnv`, installing a Xoshiro512** engine by
-/// default (the --rng option can select another one). Integrates Geant4 CLI
-/// module support for Geant4 simulation workflows. Uses the passive singleton
-/// pattern — clients access the environment via `Geant4Env::Instance()`.
+/// capabilities via `MPIMonteCarloEnv`. The installed engine is a Xoshiro512++
+/// engine unless the caller passes another one, and the --rng option can
+/// select another one. Integrates Geant4 CLI module support for Geant4
+/// simulation workflows. Uses the passive singleton pattern — clients access
+/// the environment via `Geant4Env::Instance()`.
 class Geant4Env : virtual public MPIMonteCarloEnv,
                   public PassiveSingleton<Geant4Env> {
 protected:
@@ -42,18 +46,24 @@ protected:
     /// @param cli   CLI object for Geant4 and general argument processing.
     /// @param verboseLevel  Logging verbosity threshold.
     /// @param showBannerHint  Whether banner hint should be tracked despite suppression.
+    /// @param engine  Random engine to install; a Xoshiro512++ engine if empty,
+    /// and overridden when --rng is given.
     Geant4Env(NoBanner, int argc, char* argv[], CLI::CLI<>& cli,
               enum VerboseLevel verboseLevel,
-              bool showBannerHint);
+              bool showBannerHint,
+              std::optional<muc::any_rng> engine);
 
 public:
     /// @brief Constructs the Geant4 environment and optionally prints banners.
     /// @param argc  Argument count passed to `main`.
     /// @param argv  Argument vector passed to `main`.
     /// @param cli   CLI object for Geant4 and general argument processing.
+    /// @param engine  Random engine to install; a Xoshiro512++ engine if empty,
+    /// and overridden when --rng is given.
     /// @param verboseLevel  Logging verbosity threshold.
     /// @param showBannerHint  Whether start/exit banner behavior is enabled.
     Geant4Env(int argc, char* argv[], CLI::CLI<>& cli,
+              std::optional<muc::any_rng> engine = {},
               enum VerboseLevel verboseLevel = {},
               bool showBannerHint = true);
 

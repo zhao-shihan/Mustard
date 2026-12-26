@@ -55,9 +55,8 @@ TestUnifiedRandomEngine::TestUnifiedRandomEngine() :
 
 auto TestUnifiedRandomEngine::Main(int argc, char* argv[]) const -> int {
     Mustard::CLI::MonteCarloCLI<> cli;
-    using AnyEngine = muc::any_rng;
     using ConcreteEngine = Random::Xoshiro512StarStar;
-    Mustard::Env::MPIMonteCarloEnv env{argc, argv, cli, {}, true, AnyEngine{ConcreteEngine{}}};
+    Mustard::Env::MPIMonteCarloEnv env{argc, argv, cli, ConcreteEngine{}};
 
     auto& engine{env.RandomEngine()};
     auto& clhepEngine{env.CLHEPRandomEngine()};
