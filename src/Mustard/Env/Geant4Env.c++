@@ -24,16 +24,19 @@
 
 #include "mp1/mp1.hpp"
 
+#include <utility>
+
 namespace Mustard::Env {
 
 Geant4Env::Geant4Env(NoBanner, int argc, char* argv[], CLI::CLI<>& cli,
                      enum VerboseLevel verboseLevel,
-                     bool showBannerHint) :
+                     bool showBannerHint,
+                     std::optional<muc::any_rng> engine) :
     impl1::EnvBase(impl1::EnableMPI{argc, argv}),
     BasicEnv{{}, argc, argv, cli, verboseLevel, showBannerHint},
     MPIEnv{{}, argc, argv, cli, verboseLevel, showBannerHint},
-    MonteCarloEnv{{}, argc, argv, cli, verboseLevel, showBannerHint, muc::any_rng{Random::Xoshiro512StarStar{}}},
-    MPIMonteCarloEnv{{}, argc, argv, cli, verboseLevel, showBannerHint, muc::any_rng{Random::Xoshiro512StarStar{}}},
+    MonteCarloEnv{{}, argc, argv, cli, verboseLevel, showBannerHint, engine},
+    MPIMonteCarloEnv{{}, argc, argv, cli, verboseLevel, showBannerHint, std::move(engine)},
     PassiveSingleton<Geant4Env>{this} {
     if (not dynamic_cast<CLI::Geant4Module*>(&cli)) {
         Mustard::MasterPrintWarning("Geant4 CLI module (Mustard::CLI::Geant4Module) not found.");
@@ -44,9 +47,10 @@ Geant4Env::Geant4Env(NoBanner, int argc, char* argv[], CLI::CLI<>& cli,
 }
 
 Geant4Env::Geant4Env(int argc, char* argv[], CLI::CLI<>& cli,
+                     std::optional<muc::any_rng> engine,
                      enum VerboseLevel verboseLevel,
                      bool showBannerHint) :
-    Geant4Env{{}, argc, argv, cli, verboseLevel, showBannerHint} {
+    Geant4Env{{}, argc, argv, cli, verboseLevel, showBannerHint, std::move(engine)} {
     if (fShowBanner and mp1::comm_world().rank() == 0) {
         PrintStartBannerSplitLine();
         PrintStartBannerBody(argc, argv);

@@ -37,9 +37,9 @@ MPIMonteCarloEnv::MPIMonteCarloEnv(NoBanner, int argc, char* argv[], CLI::CLI<>&
     PassiveSingleton<MPIMonteCarloEnv>{this} {}
 
 MPIMonteCarloEnv::MPIMonteCarloEnv(int argc, char* argv[], CLI::CLI<>& cli,
+                                   std::optional<muc::any_rng> engine,
                                    enum VerboseLevel verboseLevel,
-                                   bool showBannerHint,
-                                   std::optional<muc::any_rng> engine) :
+                                   bool showBannerHint) :
     MPIMonteCarloEnv{{}, argc, argv, cli, verboseLevel, showBannerHint, std::move(engine)} {
     if (fShowBanner and (not mp1::available() or mp1::comm_world().rank() == 0)) {
         PrintStartBannerSplitLine();

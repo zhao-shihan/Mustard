@@ -17,7 +17,7 @@
 // Mustard. If not, see <https://www.gnu.org/licenses/>.
 
 #include "Mustard/CLI/Module/MonteCarloModule.h++"
-#include "Mustard/Math/Random/Generator/Xoshiro256StarStar.h++"
+#include "Mustard/Math/Random/Generator/Xoshiro512PlusPlus.h++"
 #include "Mustard/Parallel/ReseedRandomEngine.h++"
 #include "Mustard/Utility/RandomEngineInstaller.h++"
 
@@ -34,7 +34,7 @@ RandomEngineInstaller::RandomEngineInstaller(muc::optional_ref<const CLI::CLI<>>
 
 RandomEngineInstaller::RandomEngineInstaller(std::optional<muc::any_rng> engine, muc::optional_ref<const CLI::CLI<>> cli) :
     NoncopyableBase{},
-    fEngine{engine ? std::move(*engine) : muc::any_rng{Random::Xoshiro256StarStar{}}},
+    fEngine{engine ? std::move(*engine) : muc::any_rng{Random::Xoshiro512PlusPlus{}}},
     fCLHEPEngine{fEngine},
     fROOTEngine{fEngine} {
     // Install the unified engine

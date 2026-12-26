@@ -36,7 +36,7 @@ namespace Mustard::Env {
 /// the installed engine, a CLHEP-compatible wrapper referring to it, and a
 /// ROOT-compatible wrapper referring to it. Drawing through any of them
 /// advances the very same random number stream.
-/// The engine is a Xoshiro256** engine unless the caller passes another one or
+/// The engine is a Xoshiro512++ engine unless the caller passes another one or
 /// the Monte Carlo CLI module's --rng option selects another one.
 /// Inherits basic environment infrastructure (CLI, verbosity, banners) from `BasicEnv`.
 class MonteCarloEnv : virtual public BasicEnv,
@@ -48,7 +48,7 @@ protected:
     /// @param cli   CLI object for argument processing.
     /// @param verboseLevel  Logging verbosity threshold.
     /// @param showBannerHint  Whether banner hint should be tracked despite suppression.
-    /// @param engine  Random engine to install; a Xoshiro256** engine if empty,
+    /// @param engine  Random engine to install; a Xoshiro512++ engine if empty,
     /// and overridden when --rng is given.
     MonteCarloEnv(NoBanner, int argc, char* argv[], CLI::CLI<>& cli,
                   enum VerboseLevel verboseLevel,
@@ -60,14 +60,14 @@ public:
     /// @param argc  Argument count passed to `main`.
     /// @param argv  Argument vector passed to `main`.
     /// @param cli   CLI object for argument processing.
+    /// @param engine  Random engine to install; a Xoshiro512++ engine if empty,
+    /// and overridden when --rng is given.
     /// @param verboseLevel  Logging verbosity threshold.
     /// @param showBannerHint  Whether start/exit banner behavior is enabled.
-    /// @param engine  Random engine to install; a Xoshiro256** engine if empty,
-    /// and overridden when --rng is given.
     MonteCarloEnv(int argc, char* argv[], CLI::CLI<>& cli,
+                  std::optional<muc::any_rng> engine = {},
                   enum VerboseLevel verboseLevel = {},
-                  bool showBannerHint = true,
-                  std::optional<muc::any_rng> engine = {});
+                  bool showBannerHint = true);
 
     using PassiveSingleton<MonteCarloEnv>::Instance;
     using PassiveSingleton<MonteCarloEnv>::Available;

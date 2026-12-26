@@ -41,7 +41,7 @@ MonteCarloModule::MonteCarloModule(gsl::not_null<CLI<>*> cli) :
     ModuleBase{cli} {
     TheCLI()
         ->add_argument("--rng")
-        .help("Set random engine type. Default is xoshiro256**.")
+        .help("Set random engine type. Default is xoshiro512++.")
         .choices("xoshiro256**", "xoshiro256++", "xoshiro256+",
                  "xoshiro512**", "xoshiro512++", "xoshiro512+",
                  "mt1993764", "mt1993732", "splitmix64");

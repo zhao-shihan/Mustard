@@ -54,13 +54,13 @@ public:
     /// @param argc  Argument count passed to `main`.
     /// @param argv  Argument vector passed to `main`.
     /// @param cli   CLI object for argument processing.
+    /// @param engine  Random engine to install; overridden when --rng is given.
     /// @param verboseLevel  Logging verbosity threshold.
     /// @param showBannerHint  Whether start/exit banner behavior is enabled.
-    /// @param engine  Random engine to install; overridden when --rng is given.
     MPIMonteCarloEnv(int argc, char* argv[], CLI::CLI<>& cli,
+                     std::optional<muc::any_rng> engine = {},
                      enum VerboseLevel verboseLevel = {},
-                     bool showBannerHint = true,
-                     std::optional<muc::any_rng> engine = {});
+                     bool showBannerHint = true);
 
     using PassiveSingleton<MPIMonteCarloEnv>::Instance;
     using PassiveSingleton<MPIMonteCarloEnv>::Available;
