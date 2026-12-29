@@ -36,7 +36,7 @@ This document explains how to report issues, propose changes, and prepare contri
   - How you tested the change and instructions to reproduce the test.
 
 ## Code style and tests
-- Follow the project's [coding style guide](STYLE_GUIDE.md). If the repository contains a linter, run it before submitting.
+- Follow the project's [coding style guide](STYLE.md). If the repository contains a linter, run it before submitting.
 - Add unit or integration tests for new features and bug fixes where applicable.
 - If the project uses a code formatter (black, clang-format, etc.), run it before committing.
 - Ensure all tests pass locally.
@@ -54,7 +54,7 @@ Before requesting review, ensure:
 - [ ] I have read the [contributing guidelines](CONTRIBUTING.md)
 - [ ] The PR targets the `main` branch.
 - [ ] I linked related issues and provided context in the PR description.
-- [ ] My code follows the [coding style guide](STYLE_GUIDE.md) and linting rules.
+- [ ] My code follows the [coding style guide](STYLE.md) and linting rules.
 - [ ] I added/updated unit tests where applicable.
 - [ ] I updated relevant documentation (README, Doxygen, or design docs).
 - [ ] I ran the test-suite locally and all tests pass.
