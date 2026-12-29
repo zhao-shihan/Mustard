@@ -93,7 +93,9 @@ auto MPIRunManager::BeamOn(int nEvent, gsl::czstring macroFile, int nSelect) -> 
     if (auto randomEngine{CLHEP::HepRandom::getTheEngine()}) [[likely]] {
         Parallel::ReseedRandomEngine(*randomEngine);
     } else {
-        Exception<FatalException>("CLHEP global random engine has been uninstalled, cannot reseed it.");
+        Exception<FatalException>(
+            "Mustard.MPIRunManager.NoGlobalRandomEngine",
+            "CLHEP global random engine has been uninstalled, cannot reseed it.");
     }
     G4RunManager::BeamOn(nEvent, macroFile, nSelect);
 }

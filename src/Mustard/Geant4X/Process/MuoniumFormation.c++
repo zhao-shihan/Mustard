@@ -109,9 +109,11 @@ auto MuoniumFormation::FormationFractionIn(const G4Material& material) -> double
     const auto val{mpt->GetConstProperty(propertyName)};
     if (val < 0 or 1 < val) [[unlikely]] {
         const auto clamped{std::clamp(val, 0., 1.)};
-        Exception<JustWarning>(fmt::format(
-            "{} for material '{}' is out of range [0, 1] (got {}), clamping to {}.",
-            propertyName, material.GetName(), val, clamped));
+        Exception<JustWarning>(
+            "Mustard.MuoniumFormation.FormationFractionOutOfRange",
+            fmt::format(
+                "{} for material '{}' is out of range [0, 1] (got {}), clamping to {}.",
+                propertyName, material.GetName(), val, clamped));
         fFormationFractionCache.emplace(mpt, clamped);
         return clamped;
     }

@@ -19,32 +19,38 @@
 include(CMakeFindDependencyMacro)
 
 # Dependencies installed together with Mustard live in this prefix, and
-# FindFFTW.cmake is installed next to this config file.
-list(PREPEND CMAKE_PREFIX_PATH "${PACKAGE_PREFIX_DIR}")
-list(PREPEND CMAKE_MODULE_PATH "${CMAKE_CURRENT_LIST_DIR}")
+# FindFFTW.cmake is installed next to this config file. The block restores
+# the caller's search paths after dependency discovery, including on failure.
+block(SCOPE_FOR VARIABLES PROPAGATE Mustard_FOUND Mustard_NOT_FOUND_MESSAGE)
+    list(PREPEND CMAKE_PREFIX_PATH "${PACKAGE_PREFIX_DIR}")
+    list(PREPEND CMAKE_MODULE_PATH "${CMAKE_CURRENT_LIST_DIR}")
 
-find_dependency(fmt @MUSTARD_FMT_MINIMUM_REQUIRED@)
-find_dependency(Geant4 @MUSTARD_G4_MINIMUM_REQUIRED@ REQUIRED COMPONENTS @MUSTARD_G4_REQUIRED_COMPONENTS@)
-find_dependency(ROOT @MUSTARD_ROOT_MINIMUM_REQUIRED@ REQUIRED COMPONENTS @MUSTARD_ROOT_REQUIRED_COMPONENTS@)
-find_dependency(yaml-cpp @MUSTARD_YAML_CPP_MINIMUM_REQUIRED@)
+    find_dependency(fmt @MUSTARD_FMT_MINIMUM_REQUIRED@)
+    find_dependency(Geant4 @MUSTARD_G4_MINIMUM_REQUIRED@ COMPONENTS @MUSTARD_G4_REQUIRED_COMPONENTS@)
+    find_dependency(ROOT @MUSTARD_ROOT_MINIMUM_REQUIRED@ COMPONENTS @MUSTARD_ROOT_REQUIRED_COMPONENTS@)
+    find_dependency(yaml-cpp @MUSTARD_YAML_CPP_MINIMUM_REQUIRED@)
+    if(@MUSTARD_USE_FFTW@)
+        find_dependency(FFTW @MUSTARD_FFTW_MINIMUM_REQUIRED@)
+    endif()
 
-find_dependency(argparse @MUSTARD_ARGPARSE_MINIMUM_REQUIRED@)
-find_dependency(Eigen3 @MUSTARD_EIGEN_MINIMUM_REQUIRED@ REQUIRED)
-find_dependency(envparse @MUSTARD_ENVPARSE_MINIMUM_REQUIRED@)
-find_dependency(gtl @MUSTARD_GTL_MINIMUM_REQUIRED@)
-find_dependency(Microsoft.GSL @MUSTARD_MSGSL_MINIMUM_REQUIRED@)
-find_dependency(mp1 @MUSTARD_MP1_MINIMUM_REQUIRED@)
-find_dependency(muc @MUSTARD_MUC_MINIMUM_REQUIRED@)
+    find_dependency(argparse @MUSTARD_ARGPARSE_MINIMUM_REQUIRED@)
+    find_dependency(Eigen3 @MUSTARD_EIGEN_MINIMUM_REQUIRED@)
+    find_dependency(envparse @MUSTARD_ENVPARSE_MINIMUM_REQUIRED@)
+    find_dependency(gtl @MUSTARD_GTL_MINIMUM_REQUIRED@)
+    find_dependency(Microsoft.GSL @MUSTARD_MSGSL_MINIMUM_REQUIRED@)
+    find_dependency(mp1 @MUSTARD_MP1_MINIMUM_REQUIRED@)
+    find_dependency(muc @MUSTARD_MUC_MINIMUM_REQUIRED@)
 
-# Private dependencies (linked into Mustard, so consumers still need them).
-find_dependency(Backward)
-find_dependency(indicators @MUSTARD_INDICATORS_MINIMUM_REQUIRED@)
-if(@MUSTARD_USE_MIMALLOC@)
-    find_dependency(mimalloc @MUSTARD_MIMALLOC_MINIMUM_REQUIRED@)
-endif()
-if(@MUSTARD_USE_FFTW@)
-    find_dependency(FFTW @MUSTARD_FFTW_MINIMUM_REQUIRED@)
-endif()
+    if(NOT @BUILD_SHARED_LIBS@)
+        # Private dependencies: static builds expose them in the link interface,
+        # while shared builds link them internally.
+        find_dependency(Backward @MUSTARD_BACKWARD_MINIMUM_REQUIRED@)
+        find_dependency(indicators @MUSTARD_INDICATORS_MINIMUM_REQUIRED@)
+        if(@MUSTARD_USE_MIMALLOC@)
+            find_dependency(mimalloc @MUSTARD_MIMALLOC_MINIMUM_REQUIRED@)
+        endif()
+    endif()
+endblock()
 
 include("${CMAKE_CURRENT_LIST_DIR}/MustardTargets.cmake")
 

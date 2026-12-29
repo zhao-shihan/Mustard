@@ -34,7 +34,9 @@ auto MuonNeutrinolessDoubleRadiativeDecayChannel::DaughterLeptonName(std::string
     } else if (parentName == "mu+") {
         return "e+";
     } else {
-        Exception<FatalException>(fmt::format("Parent particle is not mu- or mu+ but {}.", parentName));
+        Exception<FatalException>(
+            "Mustard.MuonNeutrinolessDoubleRadiativeDecayChannel.InvalidParentParticle",
+            fmt::format("Parent particle is not mu- or mu+ but {}.", parentName));
         return {};
     }
 }

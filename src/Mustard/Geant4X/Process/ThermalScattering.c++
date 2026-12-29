@@ -91,8 +91,10 @@ auto ThermalScattering::AddFineStructure(const FineStructureForThermalScattering
 auto ThermalScattering::MinCoarseGrainingScale(double val) -> void {
     if (constexpr double minScale{30};
         val < minScale) [[unlikely]] {
-        Exception<JustWarning>(fmt::format(
-            "Minimum coarse-graining scale is too small (got {}, expect >= {}), setting it to {}.", val, minScale, minScale));
+        Exception<JustWarning>(
+            "Mustard.ThermalScattering.MinCoarseGrainingScaleTooSmall",
+            fmt::format(
+                "Minimum coarse-graining scale is too small (got {}, expect >= {}), setting it to {}.", val, minScale, minScale));
         fMinCoarseGrainingScale = minScale;
         return;
     }
@@ -177,9 +179,11 @@ auto ThermalScattering::MeanFreePathIn(const G4Material& material) -> double {
     }
     const auto meanFreePath{mpt->GetConstProperty(fMeanFreePathMaterialPropertyName)};
     if (meanFreePath <= fgSpatialTiny) [[unlikely]] {
-        Exception<JustWarning>(fmt::format(
-            "Mean free path in material '{}' is too small ({} nm), particle will be stopped.",
-            material.GetName(), meanFreePath / nm));
+        Exception<JustWarning>(
+            "Mustard.ThermalScattering.MeanFreePathTooSmall",
+            fmt::format(
+                "Mean free path in material '{}' is too small ({} nm), particle will be stopped.",
+                material.GetName(), meanFreePath / nm));
     }
     fMeanFreePathCache.emplace(mpt, meanFreePath);
     return meanFreePath;
@@ -204,7 +208,9 @@ auto ThermalScattering::GetContinuousStepLimit(const G4Track& track, double prev
     }
 
     if (track.GetVelocity() == 0) [[unlikely]] {
-        Exception<JustWarning>("Zero initial velocity is not allowed, stopping the track.");
+        Exception<JustWarning>(
+            "Mustard.ThermalScattering.ZeroInitialVelocity",
+            "Zero initial velocity is not allowed, stopping the track.");
         fStatus = Status::StopButAlive;
         return 0;
     }
@@ -213,10 +219,12 @@ auto ThermalScattering::GetContinuousStepLimit(const G4Track& track, double prev
     if (const auto meanKineticEnergy{1.5 * k_Boltzmann * temperature};
         track.GetKineticEnergy() > 50 * meanKineticEnergy) [[unlikely]] {
         const auto kineticTemperature{track.GetKineticEnergy() / (1.5 * k_Boltzmann)};
-        Exception<JustWarning>(fmt::format(
-            "Kinetic energy {} eV (equivalent to {} K) is too high for thermal scattering in material at {} K. "
-            "It will be thermalized to the local temperature without recording energy deposition.",
-            track.GetKineticEnergy() / eV, kineticTemperature / kelvin, temperature / kelvin));
+        Exception<JustWarning>(
+            "Mustard.ThermalScattering.KineticEnergyTooHigh",
+            fmt::format(
+                "Kinetic energy {} eV (equivalent to {} K) is too high for thermal scattering in material at {} K. "
+                "It will be thermalized to the local temperature without recording energy deposition.",
+                track.GetKineticEnergy() / eV, kineticTemperature / kelvin, temperature / kelvin));
     }
 
     if (fCurrentMaterial != track.GetMaterial()) {
@@ -268,10 +276,12 @@ auto ThermalScattering::GetContinuousStepLimit(const G4Track& track, double prev
         }
         // See comments in FullThermalScatteringInFineStructureVolume for details.
         if (currentInteractionLength > 10 * fOuterMeanFreePath) [[unlikely]] {
-            Exception<JustWarning>(fmt::format(
-                "Mean free path in outer material ({:.2f} nm) is much smaller than that in fine structure ({:.2f} nm). "
-                "The accuracy will be reduced.",
-                fOuterMeanFreePath / nm, currentInteractionLength / nm));
+            Exception<JustWarning>(
+                "Mustard.ThermalScattering.OuterMeanFreePathTooSmall",
+                fmt::format(
+                    "Mean free path in outer material ({:.2f} nm) is much smaller than that in fine structure ({:.2f} nm). "
+                    "The accuracy will be reduced.",
+                    fOuterMeanFreePath / nm, currentInteractionLength / nm));
         }
         // Return a tiny (but non-zero) step so that G4Transportation's AlongStepDoIt still runs ComputeStep.
         // The full random flight (which may leave the fine-structure volume by tiny when limited by boundary)
@@ -525,7 +535,9 @@ auto ThermalScattering::SigmaVelocity1D(double temperature, const G4ParticleDefi
     using namespace PhysicalConstant;
     const auto sigma{std::sqrt(c_squared * k_Boltzmann * temperature / particle.GetPDGMass())}; // sqrt(kT/m) = sqrt(c^2kT/mc^2)
     if (sigma <= muc::default_abs_tol<double>) [[unlikely]] {
-        Exception<JustWarning>(fmt::format("Sigma of 1D velocity is too small ({} m/s)", sigma / 1_m_s));
+        Exception<JustWarning>(
+            "Mustard.ThermalScattering.VelocitySigmaTooSmall",
+            fmt::format("Sigma of 1D velocity is too small ({} m/s)", sigma / 1_m_s));
     }
     return sigma;
 }

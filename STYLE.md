@@ -340,9 +340,10 @@ concept SubTuple = TupleLike<T> and SubModel<typename T::Model, M>;
 ### General Rules
 - Use `camelCase` or `PascalCase` and add prefix depending on context
 - Plural form
-  - Never use `s` or `es` suffixed plural form; except for template parameter pack
-  - Special plural forms like `Momenta` is allowed
-  - `s` or `es` in template parameter means a template parameter pack
+  - Prefer non-plural names; name a collection with a precise noun such as `XyzList` or `XyzSet` when that describes it better
+  - Plural names with `s` or `es` suffixes are allowed when they remain clear and unambiguous, but non-plural naming is still preferred
+  - Special plural forms like `Momenta` are allowed
+  - `s` or `es` in a template parameter means a template parameter pack
 - Never use underscore `_`, excepts for placeholders in structural bindings e.g. `_1`, `_2`
 - Use plain, precise wording in new code, comments, messages, and documentation: name Geant4 defaults `Geant4` or `G4` (not `stock`), and write `check` or `verify` for validation (not `audit` as a generic label)
 
@@ -351,7 +352,7 @@ concept SubTuple = TupleLike<T> and SubModel<typename T::Model, M>;
 - **Local constants or variables**: `camelCase`: e.g. `eventCount`, `detectorName`
 - **Non-static Member constants or variables**: Prefix with `f` + `PascalCase`: e.g. `fEventCount`, `fDetectorName`
 - **Static member constants or variables**: Prefix with `fg` + `PascalCase`: e.g. `fgInstanceSet`
-- Boolean flags directly use adjective whenever possible (should **not** begin with `is`, `has`, `can`, or similar)
+- Boolean flags directly use adjective whenever possible. Avoid identifiers that **begin** with `Is`, `Has`, `Can`, or similar (for example, `IsEnabled`, `HasHits`, `CanRun`). Only the leading prefix is restricted: `Has` or `Is` in the middle is acceptable when no clearer adjective-based name exists, e.g. `ProjectileHasCrossSection`
 
 ```cpp
 constexpr auto defaultMacro{/* ... */};
@@ -402,7 +403,7 @@ class Statistic;
 - **`PascalCase` for all functions**
 - Prefer descriptive verb-based names: `Calculate`, `Process`, `Initialize`, `Update`
 - For getters/setters, use property name **without** `Get`/`Set` prefix
-- Boolean queries directly use adjective whenever possible (should **not** start with `Is`, `Has`, `Can`, or similar)
+- Boolean queries directly use adjective whenever possible (should **not** start with `Is`, `Has`, `Can`, or similar); the same prefix-only rule applies, so `Has` or `Is` in the middle is acceptable when no clearer name exists
 
 ```cpp
 auto CalculateMomentum() -> double;
@@ -1235,7 +1236,8 @@ private:
 ### Exceptions
 - **Use `Mustard::Throw<exception_type>()` for exceptions, do not use plain `throw` directly**
 - Usually use standard library exceptions: `std::runtime_error`, `std::invalid_argument`, etc.
-- `Throw` is `[[noreturn]]`; do not add `[[unlikely]]` to a branch whose body unconditionally throws. Reserve `[[unlikely]]` for rare branches that actually continue or return.
+- Use `[[likely]]` and `[[unlikely]]` only for branches whose relative likelihood is known and strongly asymmetric
+- Omit `[[unlikely]]` only when the branch unconditionally ends in a `throw` expression or a call explicitly declared `[[noreturn]]`, such as `Mustard::Throw`. Runtime abort behavior alone does not remove the need for the hint: `Geant4X::Exception`/`MasterException` and `G4Exception` are not declared `[[noreturn]]`, even for fatal severities, so branches that enter them generally still need `[[unlikely]]`
 
 ```cpp
 if (not opened) {
@@ -1305,14 +1307,20 @@ const auto alpha{1 / 137.035999084};
 ### Logging and Errors
 - Code that is a Geant4 extension (process, channel, physics list, geometry, ...) uses `Geant4X::Exception<G4ExceptionSeverity>` for its error paths; use `Exception<JustWarning>`/`MasterException<JustWarning>` for warnings that must go through `G4Exception`.
 - Use `MasterException<TYPE>` when the report/abort is intended to appear on all processes (master abort propagates to all processes); never hide a condition that every rank must handle.
+- Every `Geant4X::Exception`/`MasterException` call passes a stable exception code as its first argument, or as its second argument when the severity is a runtime parameter. The recommended format is `<ApplicationOrLibrary>.<ClassOrModule>.<Description>` (for example `Mustard.HadronDecayMakeSpinPhysics.HadronNotDefined`): the application or library, the class or module that raises the error, then a short CamelCase description. Keep the code unchanged when the message wording changes, and reuse the same code for sites that report the same condition.
+- Use the template-severity form (`Exception<S>`, `MasterException<S>`) when the severity is fixed, and the runtime-severity overload only when the severity varies at runtime.
 - Non-Geant4 Mustard code uses ordinary `(Master)PrintInfo/Warning/Error` and `Throw`; do not force `G4Exception` into ordinary utility/test code.
 - Do not repeat the source or class name in messages passed to `Geant4X::Exception`, `MasterException`, or `(Master)PrintWarning`; these helpers report the source location automatically. State the problem and the offending value instead.
 
 ```cpp
 // × Redundant: the helper already reports the source location and function/class
-Geant4X::Exception<FatalException>("HadronDecayInstaller: Unknown decay channel 'pi0'.");
+Geant4X::Exception<FatalException>(
+    "Mustard.HadronDecayInstaller.UnknownDecayChannel",
+    "HadronDecayInstaller: Unknown decay channel 'pi0'.");
 // √
-Geant4X::Exception<FatalException>("Unknown decay channel 'pi0'.");
+Geant4X::Exception<FatalException>(
+    "Mustard.HadronDecayInstaller.UnknownDecayChannel",
+    "Unknown decay channel 'pi0'.");
 ```
 
 ### Lambda Expressions
@@ -1472,10 +1480,10 @@ public:
 - [ ] Use `PascalCase` for all functions
 - [ ] Use `PascalCase` for namespaces (except `internal`)
 - [ ] Use descriptive verb-based names for functions
-- [ ] Boolean flags/queries use adjectives directly (no `is`/`has`/`can` prefixes)
+- [ ] Boolean flags/queries use adjectives directly; avoid leading `Is`/`Has`/`Can` prefixes, while `Has`/`Is` in the middle is acceptable when no clearer name exists
 - [ ] Template parameters use single uppercase letters or `APascalCase`
 - [ ] Template parameter packs use plural forms (`Ts` or `ADescriptions`)
-- [ ] No plural forms with `s`/`es` suffixes (except template packs)
+- [ ] Prefer non-plural names (`XyzList`, `XyzSet`); plural forms with `s`/`es` suffixes are allowed when clear and unambiguous
 - [ ] Never use underscores except for structural binding placeholders
 - [ ] Name Geant4 defaults `Geant4`/`G4` and write `check`/`verify` for validation; avoid `stock` and `audit` as generic labels
 
@@ -1537,6 +1545,7 @@ public:
 ### Modern C++ Features
 - [ ] Use C++20 concepts extensively for template constraints
 - [ ] Use `[[noreturn]]` where appropriate; use `[[nodiscard]]` only when discarding the return value would clearly be an API misuse (for example, a value-returning `Pop`)
+- [ ] Use `[[likely]]`/`[[unlikely]]` only for branches with known, strongly asymmetric likelihood; omit `[[unlikely]]` only for a `throw` expression or an explicitly `[[noreturn]]` call
 - [ ] Use `auto&&` in range-based for loops for universal references
 - [ ] Use `std::as_const()` for read-only range-based for loops
 - [ ] Use structured bindings with placeholder names for unused variables
@@ -1584,7 +1593,9 @@ public:
 - [ ] Use GSL `Expects()` for preconditions and `Ensures()` for postconditions
 - [ ] Minimize use of `assert`
 - [ ] Use `Geant4X::Exception`/`MasterException<G4ExceptionSeverity>` for Geant4-extension error paths, and `(Master)PrintInfo/Warning/Error`/`Throw` outside Geant4 extensions
+- [ ] Pass a stable `<ApplicationOrLibrary>.<ClassOrModule>.<Description>` exception code to `Geant4X::Exception`/`MasterException` (first argument, or second when the severity is a runtime parameter)
 - [ ] Do not repeat the source or class name in `Geant4X::Exception`, `MasterException`, or `(Master)PrintWarning` messages; those helpers report the source location automatically
+- [ ] Mark branches entering `Geant4X::Exception`/`MasterException` or `G4Exception` as `[[unlikely]]` when applicable; none of them is `[[noreturn]]`, even for fatal severities
 - [ ] Catch exceptions only where they are resolved locally; otherwise do not catch them (uncaught exceptions are acceptable)
 
 ### Best Practices

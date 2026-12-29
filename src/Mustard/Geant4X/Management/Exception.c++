@@ -23,22 +23,14 @@
 
 #include "mp1/mp1.hpp"
 
-#include "fmt/format.h"
-
-#include <functional>
 #include <string>
 
 namespace Mustard::Geant4X::inline Management {
 
 auto Exception(G4ExceptionSeverity severity,
+               const std::string& code,
                const std::string& message,
-               const std::source_location& loc,
-               const std::string& code) -> void {
-    const auto hashCode{[&loc] {
-        const auto locInfo{std::format("{}:{}:{}", loc.file_name(), loc.line(), loc.column())};
-        return fmt::format("0x{:x}", std::hash<std::string>{}(locInfo));
-    }};
-    const auto& actualCode{code.empty() ? hashCode() : code};
+               const std::source_location& loc) -> void {
     switch (severity) {
     case FatalException:
     case FatalErrorInArgument:
@@ -52,15 +44,15 @@ auto Exception(G4ExceptionSeverity severity,
     case IgnoreTheIssue:
         break;
     }
-    G4Exception(loc.function_name(), actualCode.c_str(), severity, message.c_str());
+    G4Exception(loc.function_name(), code.c_str(), severity, message.c_str());
 }
 
 auto MasterException(G4ExceptionSeverity severity,
+                     const std::string& code,
                      const std::string& message,
-                     const std::source_location& loc,
-                     const std::string& code) -> void {
+                     const std::source_location& loc) -> void {
     if (not mp1::available() or mp1::comm_world().rank() == 0) {
-        Exception(severity, message, loc, code);
+        Exception(severity, code, message, loc);
     }
 }
 

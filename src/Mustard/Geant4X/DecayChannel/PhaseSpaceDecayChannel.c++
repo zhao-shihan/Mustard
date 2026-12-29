@@ -60,13 +60,17 @@ PhaseSpaceDecayChannel::PhaseSpaceDecayChannel(std::string_view parentName, doub
     G4VDecayChannel{"Phase Space", verbose} {
     const int daughterCount{static_cast<int>(std::ssize(daughterNames))};
     if (daughterCount < fgMinDaughters or daughterCount > fgMaxDaughters) [[unlikely]] {
-        Exception<FatalException>(fmt::format(
-            "Expected between {} and {} daughters, got {}.",
-            fgMinDaughters, fgMaxDaughters, daughterCount));
+        Exception<FatalException>(
+            "Mustard.PhaseSpaceDecayChannel.DaughterCountOutOfRange",
+            fmt::format(
+                "Expected between {} and {} daughters, got {}.",
+                fgMinDaughters, fgMaxDaughters, daughterCount));
         return;
     }
     if (parentName.empty()) [[unlikely]] {
-        Exception<FatalException>("Parent name must not be empty.");
+        Exception<FatalException>(
+            "Mustard.PhaseSpaceDecayChannel.EmptyParentName",
+            "Parent name must not be empty.");
         return;
     }
     SetParent(G4String{parentName});
@@ -74,9 +78,11 @@ PhaseSpaceDecayChannel::PhaseSpaceDecayChannel(std::string_view parentName, doub
     SetNumberOfDaughters(daughterCount);
     for (int i{}; i < daughterCount; ++i) {
         if (daughterNames[i].empty()) [[unlikely]] {
-            Exception<FatalException>(fmt::format(
-                "Parent '{}' has an empty daughter name at index {}.",
-                parentName, i));
+            Exception<FatalException>(
+                "Mustard.PhaseSpaceDecayChannel.EmptyDaughterName",
+                fmt::format(
+                    "Parent '{}' has an empty daughter name at index {}.",
+                    parentName, i));
             return;
         }
         SetDaughter(i, G4String{daughterNames[i]});
@@ -100,16 +106,20 @@ auto PhaseSpaceDecayChannel::DecayIt(double parentMass) -> G4DecayProducts* {
     const G4DynamicParticle parentParticle{parent, {}, 0, spec.parentMass};
     auto products{std::make_unique<G4DecayProducts>(parentParticle)};
     if (not spec.open) [[unlikely]] {
-        Exception<JustWarning>(fmt::format(
-            "Cannot generate a {}-body phase-space decay for parent '{}' at mass {:.17g}.",
-            numberOfDaughters, GetParentName(), spec.parentMass));
+        Exception<JustWarning>(
+            "Mustard.PhaseSpaceDecayChannel.DecayNotOpen",
+            fmt::format(
+                "Cannot generate a {}-body phase-space decay for parent '{}' at mass {:.17g}.",
+                numberOfDaughters, GetParentName(), spec.parentMass));
         return products.release();
     }
     std::array<double, fgMaxDaughters> daughterMasses{};
     if (not SampleDaughterMasses(spec, daughterMasses)) [[unlikely]] {
-        Exception<JustWarning>(fmt::format(
-            "Cannot sample daughter masses for a {}-body phase-space decay of parent '{}' at mass {:.17g} within {} attempts.",
-            numberOfDaughters, GetParentName(), spec.parentMass, fgMaxSamplingAttempts));
+        Exception<JustWarning>(
+            "Mustard.PhaseSpaceDecayChannel.DaughterMassSamplingFailed",
+            fmt::format(
+                "Cannot sample daughter masses for a {}-body phase-space decay of parent '{}' at mass {:.17g} within {} attempts.",
+                numberOfDaughters, GetParentName(), spec.parentMass, fgMaxSamplingAttempts));
         return products.release();
     }
     // No-width endpoint window.  ComputeSamplingSpec makes such a channel open
@@ -189,13 +199,17 @@ auto PhaseSpaceDecayChannel::DecayIt(double parentMass) -> G4DecayProducts* {
     }
     if (not generated) [[unlikely]] {
         if (missingDaughterIndex >= 0) {
-            Exception<JustWarning>(fmt::format(
-                "Cannot resolve daughter at index {} of a {}-body decay of parent '{}'.",
-                missingDaughterIndex, numberOfDaughters, GetParentName()));
+            Exception<JustWarning>(
+                "Mustard.PhaseSpaceDecayChannel.DaughterNotResolved",
+                fmt::format(
+                    "Cannot resolve daughter at index {} of a {}-body decay of parent '{}'.",
+                    missingDaughterIndex, numberOfDaughters, GetParentName()));
         } else {
-            Exception<JustWarning>(fmt::format(
-                "Cannot generate a {}-body decay of parent '{}'.",
-                numberOfDaughters, GetParentName()));
+            Exception<JustWarning>(
+                "Mustard.PhaseSpaceDecayChannel.DecayGenerationFailed",
+                fmt::format(
+                    "Cannot generate a {}-body decay of parent '{}'.",
+                    numberOfDaughters, GetParentName()));
         }
         return products.release();
     }
@@ -233,9 +247,11 @@ auto PhaseSpaceDecayChannel::ComputeSamplingSpec(double parentMass) -> SamplingS
     }
     const auto rangeMass{GetRangeMass()};
     if (not std::isfinite(rangeMass) or rangeMass < 0) [[unlikely]] {
-        Exception<FatalException>(fmt::format(
-            "Invalid decay range mass {} for parent '{}'.",
-            rangeMass, GetParentName()));
+        Exception<FatalException>(
+            "Mustard.PhaseSpaceDecayChannel.InvalidRangeMass",
+            fmt::format(
+                "Invalid decay range mass {} for parent '{}'.",
+                rangeMass, GetParentName()));
         return spec;
     }
     if (not spec.withWidth or sumWidthSquared <= 0 or rangeMass == 0) {

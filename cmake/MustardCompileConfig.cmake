@@ -14,24 +14,26 @@
 # You should have received a copy of the GNU General Public License along with
 # Mustard. If not, see <https://www.gnu.org/licenses/>.
 
-# This file is included after "find_package"s and "LookFor"s.
+# This file is included after dependency discovery.
 
 # =============================================================================
-# Mustard at C++20
+# C++ standard
 # =============================================================================
 
-set(CMAKE_CXX_STANDARD 20 CACHE STRING "C++ standard.")
-if(CMAKE_CXX_STANDARD LESS 20)
-    message(FATAL_ERROR "Mustard should be built, at least, with C++20")
+# Mustard's minimum required C++ standard; CMAKE_CXX_STANDARD may select a higher one.
+set(MUSTARD_MINIMUM_CXX_STANDARD 20)
+if(PROJECT_IS_TOP_LEVEL AND CMAKE_CXX_STANDARD)
+    if(CMAKE_CXX_STANDARD LESS MUSTARD_MINIMUM_CXX_STANDARD)
+        message(FATAL_ERROR "Mustard requires C++${MUSTARD_MINIMUM_CXX_STANDARD} or later")
+    endif()
 endif()
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
-message(STATUS "Mustard will be compiled with C++${CMAKE_CXX_STANDARD}")
 
 # =============================================================================
-# By default, no C++ extensions available for Mustard
+# C++ extensions
 # =============================================================================
 
-set(CMAKE_CXX_EXTENSIONS OFF CACHE INTERNAL "Boolean specifying whether compiler specific extensions are requested.")
+set(CMAKE_CXX_EXTENSIONS OFF)
 
 # =============================================================================
 # Unity build for Mustard
@@ -57,14 +59,14 @@ endif()
 
 if(MUSTARD_ENABLE_IPO)
     include(CheckIPOSupported)
-    check_ipo_supported(RESULT MUSTARD_ENABLE_IPO_SUPPORTED
-        OUTPUT MUSTARD_IPO_SUPPORTED_ERROR)
-    if(MUSTARD_ENABLE_IPO_SUPPORTED)
+    check_ipo_supported(RESULT mustard_enable_ipo_supported
+        OUTPUT mustard_ipo_supported_error)
+    if(mustard_enable_ipo_supported)
         set(CMAKE_INTERPROCEDURAL_OPTIMIZATION_RELEASE ON)
-        message(STATUS "LTO/IPO enabled for Mustard")
+        message(STATUS "LTO/IPO enabled for release configurations of Mustard")
     else()
         set(CMAKE_INTERPROCEDURAL_OPTIMIZATION_RELEASE OFF)
-        message(NOTICE "***Notice: LTO/IPO not supported. Turning off CMAKE_INTERPROCEDURAL_OPTIMIZATION_RELEASE")
+        message(NOTICE "***Notice: LTO/IPO not supported. Turning off CMAKE_INTERPROCEDURAL_OPTIMIZATION_RELEASE\n${mustard_ipo_supported_error}")
     endif()
 endif()
 
@@ -75,9 +77,10 @@ endif()
 set(MUSTARD_PUBLIC_COMPILE_OPTIONS "")
 set(MUSTARD_PRIVATE_COMPILE_OPTIONS "")
 set(MUSTARD_PUBLIC_COMPILE_DEFINITIONS "")
+set(MUSTARD_PRIVATE_COMPILE_DEFINITIONS "")
 
 # =============================================================================
-# Compile warnings for Mustard
+# Compile warnings for Mustard and its tests
 # =============================================================================
 
 # More warnings
@@ -89,31 +92,8 @@ elseif(CMAKE_CXX_COMPILER_ID STREQUAL "MSVC")
     list(APPEND MUSTARD_PRIVATE_COMPILE_OPTIONS /W4)
 endif()
 
-# Surpress some, if required
-if(NOT MUSTARD_SHOW_MORE_COMPILER_WARNINGS)
-    if(CMAKE_CXX_COMPILER_ID STREQUAL "GNU")
-        # nothing for now
-    elseif(CMAKE_CXX_COMPILER_ID MATCHES "^(Clang|IntelLLVM)$")
-        # nothing for now
-    elseif(CMAKE_CXX_COMPILER_ID STREQUAL "MSVC")
-        # TODO: below is ancient; need update.
-        # # ROOT (conditional expression is constant)
-        # list(APPEND MUSTARD_PRIVATE_COMPILE_OPTIONS /wd4127)
-        # # Common ('argument': conversion from 'type1' to 'type2', possible loss of data)
-        # list(APPEND MUSTARD_PRIVATE_COMPILE_OPTIONS /wd4244)
-        # # Common ('var': conversion from 'size_t' to 'type', possible loss of data)
-        # list(APPEND MUSTARD_PRIVATE_COMPILE_OPTIONS /wd4267)
-        # # MSVC std::tuple ('derived class' : destructor was implicitly defined as deleted because a base class destructor is inaccessible or deleted)
-        # list(APPEND MUSTARD_PRIVATE_COMPILE_OPTIONS /wd4624)
-        # # Common (The file contains a character that cannot be represented in the current code page (number). Save the file in Unicode format to prevent data loss)
-        # list(APPEND MUSTARD_PRIVATE_COMPILE_OPTIONS /wd4819)
-        # # ROOT (using a function, class member, variable, or typedef that's marked deprecated)
-        # list(APPEND MUSTARD_PRIVATE_COMPILE_OPTIONS /wd4996)
-        # # Eigen (operator 'operator-name': deprecated between enumerations of different types)
-        # list(APPEND MUSTARD_PRIVATE_COMPILE_OPTIONS /wd5054)
-    endif()
-elseif(MUSTARD_SHOW_EVEN_MORE_COMPILER_WARNINGS)
-    # Even more warnings, if required
+# Even more warnings, if required
+if(MUSTARD_SHOW_EVEN_MORE_COMPILER_WARNINGS)
     if(CMAKE_CXX_COMPILER_ID STREQUAL "GNU")
         list(APPEND MUSTARD_PRIVATE_COMPILE_OPTIONS -Weffc++)
     elseif(CMAKE_CXX_COMPILER_ID MATCHES "^(Clang|IntelLLVM)$")
@@ -124,7 +104,7 @@ elseif(MUSTARD_SHOW_EVEN_MORE_COMPILER_WARNINGS)
 endif()
 
 # =============================================================================
-# Other CMake-options-controlled compile options for Mustard
+# Other option-controlled compile settings for Mustard
 # =============================================================================
 
 if(MUSTARD_SIGNAL_HANDLER)
@@ -145,12 +125,16 @@ else()
     list(APPEND MUSTARD_PRIVATE_COMPILE_DEFINITIONS MUSTARD_USE_MIMALLOC=0)
 endif()
 
+# Mustard's public headers require a conforming __cplusplus value on MSVC.
+list(APPEND MUSTARD_PUBLIC_COMPILE_OPTIONS
+    "$<$<COMPILE_LANG_AND_ID:CXX,MSVC>:/Zc:__cplusplus>")
+
 if(MUSTARD_ENABLE_MSVC_STD_CONFORMITY AND CMAKE_CXX_COMPILER_ID STREQUAL "MSVC")
-    # Enable standard-conformity
-    list(APPEND MUSTARD_PUBLIC_COMPILE_OPTIONS /permissive- /Zc:__cplusplus /Zc:inline)
-    message(STATUS "MSVC standard-conformity enabled (/permissive- /Zc:__cplusplus /Zc:inline)")
-    # Be permissive to standard cfunctions
-    list(APPEND MUSTARD_PUBLIC_COMPILE_DEFINITIONS _CRT_SECURE_NO_WARNINGS=1)
+    # Enable standard-conformity for Mustard itself.
+    list(APPEND MUSTARD_PRIVATE_COMPILE_OPTIONS /permissive- /Zc:inline)
+    message(STATUS "MSVC standard-conformity enabled (/permissive- /Zc:inline)")
+    # Allow use of non-secure CRT functions.
+    list(APPEND MUSTARD_PRIVATE_COMPILE_DEFINITIONS _CRT_SECURE_NO_WARNINGS=1)
 endif()
 
 if(MUSTARD_WERROR)
@@ -162,17 +146,17 @@ if(MUSTARD_WERROR)
 endif()
 
 # =============================================================================
-# MPI-induced compile options for Mustard
+# MPI-induced compile definitions for Mustard
 # =============================================================================
 
-# Inform OpenMPI not to bring mpicxx in, it's necessary for most cases.
+# Inform OpenMPI not to bring mpicxx in; this is necessary for most cases.
 list(APPEND MUSTARD_PUBLIC_COMPILE_DEFINITIONS OMPI_SKIP_MPICXX=1)
 
-# Inform MPICH and derivatives not to bring mpicxx in, seems unnecessary but more consistent.
+# Inform MPICH and derivatives not to bring mpicxx in; this seems unnecessary but is more consistent.
 list(APPEND MUSTARD_PUBLIC_COMPILE_DEFINITIONS MPICH_SKIP_MPICXX=1)
 
 # =============================================================================
-# Eigen-induced compile options for Mustard
+# Eigen-induced compile settings for Mustard
 # =============================================================================
 
 # Inform Eigen not to enable multithreading, though we are not using OpenMP. It is safer to do so.
@@ -185,11 +169,9 @@ endif()
 
 # Suppress a false warning from Eigen. Keep these in the public interface:
 # consumers include Mustard headers that pull in Eigen, and may build with -Werror.
-if(CMAKE_CXX_COMPILER_ID STREQUAL "GNU")
-    list(APPEND MUSTARD_PUBLIC_COMPILE_OPTIONS
-        "$<$<COMPILE_LANG_AND_ID:CXX,GNU>:-Wno-array-bounds>"
-        "$<$<COMPILE_LANG_AND_ID:CXX,GNU>:-Wno-maybe-uninitialized>")
-endif()
+list(APPEND MUSTARD_PUBLIC_COMPILE_OPTIONS
+    "$<$<COMPILE_LANG_AND_ID:CXX,GNU>:-Wno-array-bounds>"
+    "$<$<COMPILE_LANG_AND_ID:CXX,GNU>:-Wno-maybe-uninitialized>")
 
 # =============================================================================
 # GTL-induced compile options for Mustard
@@ -197,7 +179,5 @@ endif()
 
 # Suppress a warning from GTL. Keep this in the public interface for the same
 # reason as the Eigen suppressions above.
-if(CMAKE_CXX_COMPILER_ID STREQUAL "GNU")
-    list(APPEND MUSTARD_PUBLIC_COMPILE_OPTIONS
-        "$<$<COMPILE_LANG_AND_ID:CXX,GNU>:-Wno-interference-size>")
-endif()
+list(APPEND MUSTARD_PUBLIC_COMPILE_OPTIONS
+    "$<$<COMPILE_LANG_AND_ID:CXX,GNU>:-Wno-interference-size>")

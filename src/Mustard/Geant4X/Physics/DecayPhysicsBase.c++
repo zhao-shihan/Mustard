@@ -39,7 +39,9 @@ auto DecayPhysicsBase::UpdateDecayBRFor(const G4ParticleDefinition* particle) ->
     }
     if (mainDecayBR < -std::numeric_limits<double>::epsilon()) [[unlikely]] {
         decay->DumpInfo();
-        Exception<JustWarning>("Impossible to normalize decay branching ratio (sum of minor channel BR > 1), resetting all BRs.");
+        Exception<JustWarning>(
+            "Mustard.DecayPhysicsBase.BranchingRatioSumExceedsOne",
+            "Impossible to normalize decay branching ratio (sum of minor channel BR > 1), resetting all BRs.");
         ResetDecayBR();
         return;
     }
@@ -58,7 +60,9 @@ auto DecayPhysicsBase::ResetDecayBRFor(const G4ParticleDefinition* particle) -> 
     }
     if (mainDecayBR < -std::numeric_limits<double>::epsilon()) [[unlikely]] {
         decay->DumpInfo();
-        Exception<FatalException>("Impossible to normalize decay branching ratio (sum of minor channel BR > 1).");
+        Exception<FatalException>(
+            "Mustard.DecayPhysicsBase.BranchingRatioSumExceedsOne",
+            "Impossible to normalize decay branching ratio (sum of minor channel BR > 1).");
     }
     decay->GetDecayChannel(0)->SetBR(std::max(0., mainDecayBR));
 }
