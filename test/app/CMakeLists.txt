@@ -17,4 +17,5 @@
 file(GLOB_RECURSE mustard_testing_app_src ${CMAKE_CURRENT_SOURCE_DIR}/Mustard/*.c++)
 add_library(MustardTestingApp STATIC ${mustard_testing_app_src})
 target_include_directories(MustardTestingApp PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
-target_link_libraries(MustardTestingApp Mustard::Mustard MustardTesting)
+target_link_libraries(MustardTestingApp PUBLIC Mustard::Mustard MustardTesting)
+target_compile_options(MustardTestingApp PRIVATE ${MUSTARD_PRIVATE_COMPILE_OPTIONS})

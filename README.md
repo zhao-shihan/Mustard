@@ -1,11 +1,10 @@
 # Mustard
 
-[![GitHub License](https://img.shields.io/github/license/zhao-shihan/Mustard?color=red)](COPYING)
-![GitHub Created At](https://img.shields.io/github/created-at/zhao-shihan/Mustard?color=blue)
+[![GitHub License](https://img.shields.io/github/license/zhao-shihan/Mustard)](COPYING)
+![GitHub Created At](https://img.shields.io/github/created-at/zhao-shihan/Mustard)
 ![GitHub top language](https://img.shields.io/github/languages/top/zhao-shihan/Mustard?color=f34b7d)
-![GitHub last commit](https://img.shields.io/github/last-commit/zhao-shihan/Mustard)
-[![GitHub contributors](https://img.shields.io/github/contributors/zhao-shihan/Mustard?style=flat)](https://github.com/zhao-shihan/Mustard/graphs/contributors)
 ![GitHub repo size](https://img.shields.io/github/repo-size/zhao-shihan/Mustard)
+[![Build and Test (AMD64 GNU/Linux)](https://github.com/zhao-shihan/Mustard/actions/workflows/build-and-test-amd64-gnu-linux.yml/badge.svg)](https://github.com/zhao-shihan/Mustard/actions/workflows/build-and-test-amd64-gnu-linux.yml)
 
 **Mustard** is a modern, high-performance offline software framework designed for particle physics experiments. It provides a generic architecture with core features including:
 - **Distributed computing:** Scalable parallel processing capabilities.
@@ -29,13 +28,25 @@ This framework serves as the core component of the [**MACE offline software (MAC
 
 This section guides you through building Mustard from source.
 
+Configure, build, and install with:
+
+```bash
+cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
+cmake --build build
+cmake --install build
+```
+The default install prefix is `<repo>/install`; pass `-DCMAKE_INSTALL_PREFIX=<path>` to change it.
+
 ### Prerequisites
 
 #### Toolchain
 
-- **C++ compiler:** GCC ≥ 13 or LLVM Clang ≥ 19 or equivalent
+- **C++ compiler:** GCC ≥ 13, LLVM Clang ≥ 19, IntelLLVM ≥ 2025, or MSVC ≥ 19.50
+- **C++ standard:** C++20 or later
 - **C++ standard library:** libstdc++ ≥ 13 or equivalent
-- **Build system:** CMake ≥ 3.25, and GNU Make or Ninja or equivalent
+- **Build system:** CMake ≥ 3.27, and GNU Make or Ninja or equivalent
+
+Mustard's CMake warns when the compiler is unknown or below these versions.
 
 #### Required dependencies
 
@@ -44,9 +55,12 @@ Mustard requires the following external libraries to be installed on your system
 | Library                                    | Min version | Remarks                       |
 | :----------------------------------------- | :---------- | :---------------------------- |
 | [**Eigen3**](https://eigen.tuxfamily.org/) | 5.0.0       | Requires unsupported module   |
-| [**Geant4**](https://geant4.org/)          | 11.2.0      | Requires GDML module          |
+| [**Geant4**](https://geant4.org/)          | 11.2.0      | Requires `ui_all` and `gdml`  |
 | [**ROOT**](https://root.cern/)             | 6.36.00     |                               |
 | [**MPI**](https://www.mpi-forum.org/)      | 4.1         | MPICH, OpenMPI, or equivalent |
+
+Mustard requests the Geant4 `ui_all` and `gdml` components; the default
+`MUSTARD_USE_G4VIS=ON` also requires `vis_all`.
 
 The following dependencies are required, but built-in if not found.
 
@@ -72,7 +86,7 @@ crash reports less informative.
 | Library                                                           | Min version | Remarks                                                                                                                     |
 | :---------------------------------------------------------------- | :---------- | :-------------------------------------------------------------------------------------------------------------------------- |
 | [**Geant4**](https://geant4.org/) visualization component         | N/A         | Required when `MUSTARD_USE_G4VIS` is set                                                                                    |
-| [**Geant4**](https://geant4.org/) static library                  | N/A         | Required when `MUSTARD_USE_STATIC_G4` is set                                                                                |
+| [**Geant4**](https://geant4.org/) static library                  | N/A         | Preferred when `MUSTARD_USE_STATIC_G4` is set; shared libraries are used if unavailable                                     |
 | [**FFTW**](https://fftw.org/)                                     | 3.3.11      | Required when `MUSTARD_USE_FFTW` is set (built-in if not found)                                                             |
 | [**mimalloc**](https://github.com/microsoft/mimalloc)             | 3.7.0       | Required when `MUSTARD_USE_MIMALLOC` is set (built-in if not found)                                                         |
 | [**libunwind**](https://github.com/libunwind/libunwind)           | 1.3         | Used when `MUSTARD_USE_LIBUNWIND` is set and backward-cpp finds it usable; without it signal-handler traces are approximate |

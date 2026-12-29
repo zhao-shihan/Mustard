@@ -14,7 +14,7 @@
 # You should have received a copy of the GNU General Public License along with
 # Mustard. If not, see <https://www.gnu.org/licenses/>.
 
-find_package(Python3 QUIET)
+find_package(Python3 QUIET COMPONENTS Interpreter)
 
 if(Python3_FOUND)
     # Run generate-test-scripts.py to produce GitHub workflow YAMLs and run-tests.sh
@@ -23,16 +23,22 @@ if(Python3_FOUND)
         > "${CMAKE_CURRENT_BINARY_DIR}/generate-test-scripts.log" 2>&1
         WORKING_DIRECTORY "${PROJECT_SOURCE_DIR}"
         COMMENT "Generating local test scripts and GitHub test workflows")
-    # Copy run-tests.sh to the build/test directory
-    add_custom_command(TARGET GenerateTestScripts POST_BUILD
-        COMMAND "${CMAKE_COMMAND}" -E copy_if_different
-        "${CMAKE_CURRENT_SOURCE_DIR}/run-tests.sh"
-        "${CMAKE_BINARY_DIR}/test/run-tests.sh"
-        COMMAND chmod +x "${CMAKE_BINARY_DIR}/test/run-tests.sh"
-        COMMAND "${CMAKE_COMMAND}" -E copy_if_different
-        "${CMAKE_CURRENT_SOURCE_DIR}/parexec.sh"
-        "${CMAKE_BINARY_DIR}/test/parexec.sh"
-        COMMENT "Copying local test scripts")
+    if(MUSTARD_BUILD_TESTING)
+        set(mustard_test_script_post_build_commands
+            COMMAND "${CMAKE_COMMAND}" -E copy_if_different
+            "${CMAKE_CURRENT_SOURCE_DIR}/run-tests.sh"
+            "${PROJECT_BINARY_DIR}/test/run-tests.sh"
+            COMMAND "${CMAKE_COMMAND}" -E copy_if_different
+            "${CMAKE_CURRENT_SOURCE_DIR}/parexec.sh"
+            "${PROJECT_BINARY_DIR}/test/parexec.sh")
+        if(UNIX)
+            list(APPEND mustard_test_script_post_build_commands
+                COMMAND chmod +x "${PROJECT_BINARY_DIR}/test/run-tests.sh")
+        endif()
+        add_custom_command(TARGET GenerateTestScripts POST_BUILD
+            ${mustard_test_script_post_build_commands}
+            COMMENT "Copying local test scripts")
+    endif()
 else()
-    message(WARNING "Python3 not found, skipping generation of test scripts")
+    message(WARNING "Python3 not found; skipping generation of test scripts")
 endif()

@@ -14,11 +14,21 @@
 # You should have received a copy of the GNU General Public License along with
 # Mustard. If not, see <https://www.gnu.org/licenses/>.
 
-file(GLOB_RECURSE MUSTARD_SRC ${CMAKE_CURRENT_SOURCE_DIR}/Mustard/*.c++)
-add_library(Mustard ${MUSTARD_SRC})
+file(GLOB_RECURSE mustard_src ${CMAKE_CURRENT_SOURCE_DIR}/Mustard/*.c++)
+add_library(Mustard ${mustard_src})
 add_library(Mustard::Mustard ALIAS Mustard)
 
 # Mustard
+target_compile_features(Mustard PUBLIC cxx_std_${MUSTARD_MINIMUM_CXX_STANDARD})
+get_target_property(mustard_cxx_standard Mustard CXX_STANDARD)
+if(NOT mustard_cxx_standard)
+    set(mustard_cxx_standard ${MUSTARD_MINIMUM_CXX_STANDARD})
+endif()
+if(mustard_cxx_standard GREATER MUSTARD_MINIMUM_CXX_STANDARD)
+    message(STATUS "Mustard will be compiled with C++${mustard_cxx_standard} (minimum C++${MUSTARD_MINIMUM_CXX_STANDARD})")
+else()
+    message(STATUS "Mustard will be compiled with C++${mustard_cxx_standard}")
+endif()
 target_include_directories(Mustard
     PUBLIC $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}>
     $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>)
@@ -28,9 +38,11 @@ target_compile_options(Mustard
 target_compile_definitions(Mustard
     PUBLIC ${MUSTARD_PUBLIC_COMPILE_DEFINITIONS}
     PRIVATE ${MUSTARD_PRIVATE_COMPILE_DEFINITIONS})
+if(MSVC AND BUILD_SHARED_LIBS)
+    set_target_properties(Mustard PROPERTIES WINDOWS_EXPORT_ALL_SYMBOLS ON)
+endif()
 
 # Generate version header
-include(CMakePackageConfigHelpers)
 configure_file(
     ${CMAKE_CURRENT_SOURCE_DIR}/Mustard/Version.inl.in
     ${CMAKE_CURRENT_SOURCE_DIR}/Mustard/Version.inl
@@ -49,7 +61,7 @@ target_link_libraries(Mustard PUBLIC ${Geant4_LIBRARIES})
 target_link_libraries(Mustard PUBLIC mp1::mp1)
 # FFTW
 if(MUSTARD_USE_FFTW)
-    target_link_libraries(Mustard PRIVATE FFTW::Double)
+    target_link_libraries(Mustard PUBLIC FFTW::Double)
 endif()
 # Eigen
 target_link_libraries(Mustard PUBLIC Eigen3::Eigen)

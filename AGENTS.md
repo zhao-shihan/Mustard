@@ -54,18 +54,21 @@ Namespace root is `Mustard::`, mirroring `src/Mustard/` directory names: `Mustar
 
 ## Toolchain and dependencies
 
-- **Language and compilers:** C++20, no compiler extensions (`CMAKE_CXX_EXTENSIONS OFF`); GCC ≥ 13, Clang ≥ 19, IntelLLVM ≥ 2025, MSVC ≥ 19.50 enforced in `CMakeLists.txt`.
-- **Build:** CMake ≥ 3.25 + Ninja (or Make); build type defaults to `Release`.
-- **System, no fallback:** ROOT ≥ 6.36 (`Core Imt MathCore Hist Tree ROOTDataFrame ROOTNTuple RIO`), Geant4 ≥ 11.2 (`ui_all gdml`, plus `vis_all`/`static` per options), MPI ≥ 4.1.
+- **Language and compilers:** C++20, no compiler extensions (`CMAKE_CXX_EXTENSIONS OFF`); GCC ≥ 13, Clang ≥ 19, IntelLLVM ≥ 2025, MSVC ≥ 19.50 recommended in `CMakeLists.txt` (Mustard's CMake warns for unknown compilers and versions below these minima).
+- **Build:** CMake ≥ 3.27 + Ninja (or Make); build type defaults to `Release`.
+- **System, no fallback:** ROOT ≥ 6.36 (`Core Imt MathCore Hist Tree ROOTDataFrame ROOTNTuple RIO`), Geant4 ≥ 11.2 (`ui_all` and `gdml`, plus `vis_all` when `MUSTARD_USE_G4VIS` is on), MPI ≥ 4.1.
+- **Geant4 static libraries:** When `MUSTARD_USE_STATIC_G4` is on, request the `static` component; if it is unavailable, shared libraries are used.
 - **Optional system libraries (auto-detected, silent fallback):** backward-cpp 2.0.0 picks its stack walker (`BACKWARD_UNWINDER`: libunwind → unwind → backtrace on Linux) and its symbolizer (`BACKWARD_SYMBOLIZER`: libdw → libbfd → libdwarf → `backtrace_symbols`) from preference lists, probing each candidate by compiling and linking, so an installed but unusable library is skipped. Only libunwind gives exact stack traces from signal handlers; without libdw/libbfd/libdwarf traces lose file/line. `MUSTARD_USE_LIBUNWIND` (default `ON`) keeps libunwind in the walker list. The configure log prints `-- Backward: stack unwinder = ...` and `-- Backward: stack symbolizer = ...`.
 - **CPM source fallback** (cached in `.cache/cpm`): Eigen 5.0 (+ `unsupported`), mp1, muc, fmt 12.2, yaml-cpp 0.9, argparse, envparse, gtl, Microsoft.GSL, backward-cpp, indicators, mimalloc, FFTW.
 
 | Option | Default | Note |
 | --- | --- | --- |
 | `MUSTARD_BUILD_TESTING` | `ON` if top-level | Builds `MustardTest` |
-| `MUSTARD_WERROR` | `OFF` | **CI sets `ON`** |
-| `MUSTARD_FULL_UNITY_BUILD` / `MUSTARD_UNITY_BUILD` | `OFF` / `OFF` | CI sets `FULL` `ON` (unlimited batch); `UNITY` uses batch size 8 |
-| `BUILD_SHARED_LIBS` / `MUSTARD_ENABLE_IPO` | `OFF` / `=BUILD_SHARED_LIBS` | Static by default; IPO is LTO for Release |
+| `MUSTARD_BUILD_THIRD_PARTY_TESTS` | `OFF` | Builds third-party test suites where supported; yaml-cpp and mp1 tests cannot be enabled as subprojects |
+| `MUSTARD_SILENCE_THIRD_PARTY_WARNINGS` | `ON` | Suppresses warnings from CPM-built third-party libraries and treats their headers as system includes |
+| `MUSTARD_WERROR` | `OFF` | Treats warnings in Mustard and its tests as errors; **CI sets `ON`** |
+| `MUSTARD_FULL_UNITY_BUILD` / `MUSTARD_UNITY_BUILD` | `OFF` / `OFF` | Applies to Mustard and its tests; CI sets `FULL` `ON` (unlimited batch), `UNITY` uses batch size 8 |
+| `BUILD_SHARED_LIBS` / `MUSTARD_ENABLE_IPO` | `OFF` / `=BUILD_SHARED_LIBS` | Static by default; IPO is LTO for Release builds of Mustard and its tests |
 | `CMAKE_INSTALL_PREFIX` | `<repo>/install` | Override explicitly when needed |
 
 Other options (`MUSTARD_USE_FFTW`, `MUSTARD_USE_MIMALLOC`, `MUSTARD_USE_G4VIS`, `MUSTARD_USE_LIBUNWIND`, `MUSTARD_USE_STATIC_G4`, `MUSTARD_SIGNAL_HANDLER`, warning-level and MSVC runtime flags) are declared with their defaults in `CMakeLists.txt`.
@@ -84,6 +87,7 @@ ninja -C build MustardTesting MustardTestingApp MustardTest
 The directory name `build` is a convention; any build directory works. Use a throwaway tree under `tmp/` (for example `tmp/build-ci`) when you need a different configuration.
 
 - Sources are globbed (`file(GLOB_RECURSE ...)` in `src/CMakeLists.txt` and `test/{app,lib}/CMakeLists.txt`), so a **new `.c++` file needs a re-configure** before `ninja` sees it.
+- The configure/build process writes generated files and caches into the source tree (for example `src/Mustard/Version.inl`, `tooling/run-tests.sh`, `cmake/CPM.cmake`, `cmake/FindFFTW.cmake`, and `.cache/cpm`), so the source checkout must be writable.
 - Builds are heavy (ROOT/Geant4/Eigen in the include graph): build narrow targets rather than everything, and never run two builds on the same tree concurrently.
 - The default `MUSTARD_WERROR=OFF` + `MUSTARD_UNITY_BUILD=OFF` hides the two most common CI failures: new warnings and unity-build collisions between anonymous-namespace symbols. CI adds `-DMUSTARD_FULL_UNITY_BUILD=ON -DMUSTARD_WERROR=ON`, runs 4 build jobs (GCC/Clang × MPICH/OpenMPI) plus one test job per sequence, and can be reproduced with a throwaway `tmp/build-ci` tree.
 - Never modify or commit `build/`, `install/`, `.cache/`. `tmp/` is a gitignored scratch area for logs and drafts (see ground rule 9) — fine to write, never to commit.
@@ -130,6 +134,7 @@ Normative document: [`STYLE.md`](STYLE.md). Formatting is enforced by `.clang-fo
 - **This repository's style first:** never copy a third-party dependency's style into Mustard code; follow [`STYLE.md`](STYLE.md).
 - **Extensions:** `.h++` headers, `.c++` sources, `.inl` template/inline implementations. Never `.hpp`/`.hh`/`.cpp`/`.cc`.
 - **File layout:** copyright header → `#pragma once` (headers) → includes (project headers, third-party, standard library last, sorted case-sensitively per `.clang-format`) → namespace → forward declarations → code. **`.inl` files must not `#include` anything.**
+- **CMake variables:** CMake variable names are case-sensitive. Use `MUSTARD_UPPER_SNAKE_CASE` for options, cache variables, project metadata and requirements, variables shared across files/directories, and exported/installed interfaces; use `mustard_snake_case` for temporary or helper variables local to one CMake file.
 - **Naming:** `PascalCase` for namespaces, types, and *all* functions and methods (getters/setters included: `Name()`, not `GetName()`). Locals/constants `camelCase`; non-static members `f` + `PascalCase`; static members `fg` + `PascalCase`. No underscores except structured-binding placeholders (`_1`, `_2`). Booleans/flags take an adjective whenever possible; avoid leading `Is`/`Has`/`Can` prefixes, while `Has`/`Is` in the middle is acceptable when no clearer name exists (e.g. `ProjectileHasCrossSection`). Prefer non-plural names (`XyzList`, `XyzSet`); plural forms are allowed when clear and unambiguous, and `Ts`/`ADescriptions`-style `s` marks a template parameter pack.
 - **Functions:** always `auto` with a trailing return type (`auto F() -> void`, `auto F() const -> int`); use `[[noreturn]]` where appropriate. Use `[[likely]]`/`[[unlikely]]` only for branches with known, strongly asymmetric likelihood; omit `[[unlikely]]` only for branches that unconditionally throw or end in an explicitly `[[noreturn]]` call (note `Geant4X::Exception`/`G4Exception` are not `[[noreturn]]`, even for fatal severities). Do not use `[[nodiscard]]` by default: add it only when discarding the return value would clearly be an API misuse (for example, a value-returning `Pop`).
 - **Initialization:** use brace initialization `{}` for base classes, members, and locals; use parentheses only when braces cannot select the intended constructor (for example to bypass a `std::initializer_list` overload) or when `{}` causes `clang-format` to produce clearly wrong formatting (for example, a very short initializer forced onto its own line), and never use `=` in a constructor initializer list. Initialize base classes before members, initialize every member in the constructor initializer list in declaration order, and reserve in-class initializers for `constexpr` member constants. Prefer delegating constructors and `std::move()` for movable constructor parameters. For locals, use `auto` with `{}` when the initializer determines the type; write the explicit type (`T var{...}`) whenever the type is already known, including zero-initialization, and never repeat it as `auto var{T{...}}`; keep the variable and initializer on one line (for lambdas, keep the name and initializer on one line and wrap the body); and mark locals `const` when they are not modified after initialization. When the expected type is already known from context (function argument, assignment, return, or container element), initialize directly with a braced-init-list and omit the type; write the type only when the context does not supply it.

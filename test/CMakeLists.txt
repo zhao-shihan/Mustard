@@ -18,4 +18,5 @@ add_subdirectory(app)
 add_subdirectory(lib)
 
 add_executable(MustardTest MustardTest.c++)
-target_link_libraries(MustardTest Mustard::Mustard MustardTesting MustardTestingApp)
+target_link_libraries(MustardTest PRIVATE Mustard::Mustard MustardTesting MustardTestingApp)
+target_compile_options(MustardTest PRIVATE ${MUSTARD_PRIVATE_COMPILE_OPTIONS})
