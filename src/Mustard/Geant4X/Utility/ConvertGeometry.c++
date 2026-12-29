@@ -82,7 +82,9 @@ auto {0}() -> void {{
     auto macro{std::make_unique<TMacro>(name.c_str(), "Generate GDML file")};
     const auto lines{macro->ReadFile(tempMacroPath.generic_string().c_str())};
     if (lines == 0) {
-        Exception<FatalErrorInArgument>("Error opening temp macro file.");
+        Exception<FatalErrorInArgument>(
+            "Mustard.ConvertGeometry.TempMacroUnreadable",
+            "Error opening temp macro file.");
     }
     return macro;
 }

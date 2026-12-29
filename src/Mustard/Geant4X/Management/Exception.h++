@@ -29,59 +29,66 @@ namespace Mustard::Geant4X::inline Management {
 ///
 /// Calls the appropriate Mustard print function (`PrintWarning` for `JustWarning`,
 /// `PrintError` for all other severities except `IgnoreTheIssue`) before invoking
-/// `G4Exception`. All parameters after `message` are optional.
+/// `G4Exception`.
 ///
 /// @param severity The G4Exception severity.
+/// @param code     The exception code, a stable identifier. The recommended format is
+///                 `ApplicationOrLibrary.ClassOrModule.Description`, for example
+///                 `Mustard.HadronDecayMakeSpinPhysics.HadronNotDefined`.
 /// @param message  The exception message.
 /// @param loc      Source location of the call site. Default is current.
-/// @param code     Optional exception code. If empty, a hex hash of the call site is generated.
 auto Exception(G4ExceptionSeverity severity,
+               const std::string& code,
                const std::string& message,
-               const std::source_location& loc = std::source_location::current(),
-               const std::string& code = "") -> void;
+               const std::source_location& loc = std::source_location::current()) -> void;
 
 /// @brief Issue a G4Exception with Mustard-level logging, severity fixed at compile time.
 ///
-/// Equivalent to `Exception(S, message, loc, code)`, but the severity is a template
+/// Equivalent to `Exception(S, code, message, loc)`, but the severity is a template
 /// argument rather than a runtime parameter. Useful when the severity is known statically.
 ///
-/// @tparam S     The G4Exception severity (compile-time constant).
-/// @param message The exception message.
-/// @param loc     Source location of the call site. Default is current.
-/// @param code    Optional exception code. If empty, a hex hash of the call site is generated.
+/// @tparam S       The G4Exception severity (compile-time constant).
+/// @param code     The exception code, a stable identifier. The recommended format is
+///                 `ApplicationOrLibrary.ClassOrModule.Description`, for example
+///                 `Mustard.HadronDecayMakeSpinPhysics.HadronNotDefined`.
+/// @param message  The exception message.
+/// @param loc      Source location of the call site. Default is current.
 template<G4ExceptionSeverity S>
-auto Exception(const std::string& message,
-               const std::source_location& loc = std::source_location::current(),
-               const std::string& code = "") -> void { Exception(S, message, loc, code); }
+auto Exception(const std::string& code,
+               const std::string& message,
+               const std::source_location& loc = std::source_location::current()) -> void { Exception(S, code, message, loc); }
 
 /// @brief Issue a G4Exception with Mustard-level logging, only from the master process.
 ///
 /// Identical to `Exception`, but the call (both the Mustard print and the `G4Exception`
 /// invocation) only executes when MPI is unavailable or the current process has rank 0.
-/// All parameters after `message` are optional.
 ///
 /// @param severity The G4Exception severity.
+/// @param code     The exception code, a stable identifier. The recommended format is
+///                 `ApplicationOrLibrary.ClassOrModule.Description`, for example
+///                 `Mustard.HadronDecayMakeSpinPhysics.HadronNotDefined`.
 /// @param message  The exception message.
 /// @param loc      Source location of the call site. Default is current.
-/// @param code     Optional exception code. If empty, a hex hash of the call site is generated.
 auto MasterException(G4ExceptionSeverity severity,
+                     const std::string& code,
                      const std::string& message,
-                     const std::source_location& loc = std::source_location::current(),
-                     const std::string& code = "") -> void;
+                     const std::source_location& loc = std::source_location::current()) -> void;
 
 /// @brief Issue a G4Exception with Mustard-level logging, only from the master process,
 ///        severity fixed at compile time.
 ///
-/// Equivalent to `MasterException(S, message, loc, code)`, but the severity is a template
+/// Equivalent to `MasterException(S, code, message, loc)`, but the severity is a template
 /// argument. Combines the master-process guard with a compile-time severity.
 ///
-/// @tparam S     The G4Exception severity (compile-time constant).
-/// @param message The exception message.
-/// @param loc     Source location of the call site. Default is current.
-/// @param code    Optional exception code. If empty, a hex hash of the call site is generated.
+/// @tparam S       The G4Exception severity (compile-time constant).
+/// @param code     The exception code, a stable identifier. The recommended format is
+///                 `ApplicationOrLibrary.ClassOrModule.Description`, for example
+///                 `Mustard.HadronDecayMakeSpinPhysics.HadronNotDefined`.
+/// @param message  The exception message.
+/// @param loc      Source location of the call site. Default is current.
 template<G4ExceptionSeverity S>
-auto MasterException(const std::string& message,
-                     const std::source_location& loc = std::source_location::current(),
-                     const std::string& code = "") -> void { MasterException(S, message, loc, code); }
+auto MasterException(const std::string& code,
+                     const std::string& message,
+                     const std::source_location& loc = std::source_location::current()) -> void { MasterException(S, code, message, loc); }
 
 } // namespace Mustard::Geant4X::inline Management

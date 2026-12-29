@@ -44,13 +44,17 @@ auto HadronDecayMakeSpinPhysics::ConstructProcess() -> void {
     for (auto&& hadron : fgMakeMuonSpinHadronList) {
         const auto particle{particleTable->FindParticle(G4String{hadron})};
         if (particle == nullptr) {
-            MasterException<JustWarning>(fmt::format(
-                "Hadron '{}' is not defined in the particle table; leaving the existing Decay process.", hadron));
+            MasterException<JustWarning>(
+                "Mustard.HadronDecayMakeSpinPhysics.HadronNotDefined",
+                fmt::format(
+                    "Hadron '{}' is not defined in the particle table; leaving the existing Decay process.", hadron));
             continue;
         }
         if (particle->GetDecayTable() == nullptr) {
-            MasterException<JustWarning>(fmt::format(
-                "Hadron '{}' has no decay table; leaving the existing Decay process.", hadron));
+            MasterException<JustWarning>(
+                "Mustard.HadronDecayMakeSpinPhysics.HadronHasNoDecayTable",
+                fmt::format(
+                    "Hadron '{}' has no decay table; leaving the existing Decay process.", hadron));
             continue;
         }
         const auto manager{particle->GetProcessManager()};

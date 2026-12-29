@@ -56,7 +56,9 @@ DataReaderPrimaryGenerator::~DataReaderPrimaryGenerator() = default;
 
 auto DataReaderPrimaryGenerator::EventData(ROOT::RDF::RNode rdf) -> void {
     if (not CheckG4State()) {
-        Exception<JustWarning>("Invalid G4 application state. Not setting it.");
+        Exception<JustWarning>(
+            "Mustard.DataReaderPrimaryGenerator.InvalidG4ApplicationState",
+            "Invalid G4 application state. Not setting it.");
         return;
     }
     fReader.emplace(rdf);
@@ -68,11 +70,15 @@ auto DataReaderPrimaryGenerator::EventData(const std::filesystem::path& file, co
 
 auto DataReaderPrimaryGenerator::NVertex(int n) -> void {
     if (not CheckG4State()) {
-        Exception<JustWarning>("Invalid G4 application state. Not setting it.");
+        Exception<JustWarning>(
+            "Mustard.DataReaderPrimaryGenerator.InvalidG4ApplicationState",
+            "Invalid G4 application state. Not setting it.");
         return;
     }
     if (n < 0) [[unlikely]] {
-        Exception<JustWarning>("Number of vertices per event is negative. Setting to 0.");
+        Exception<JustWarning>(
+            "Mustard.DataReaderPrimaryGenerator.NegativeNVertex",
+            "Number of vertices per event is negative. Setting to 0.");
         fNVertex = 0;
         return;
     }
@@ -90,17 +96,24 @@ auto DataReaderPrimaryGenerator::GeneratePrimaryVertex(G4Event* event) -> void {
         return;
     }
     if (not fReader) [[unlikely]] {
-        Exception<RunMustBeAborted>("No event data reader configured.");
+        Exception<RunMustBeAborted>(
+            "Mustard.DataReaderPrimaryGenerator.NoEventDataReader",
+            "No event data reader configured.");
         return;
     }
     const auto nEntry{fReader->NEntry()};
     if (nEntry == 0) [[unlikely]] {
-        Exception<RunMustBeAborted>("No entries in data source.");
+        Exception<RunMustBeAborted>(
+            "Mustard.DataReaderPrimaryGenerator.EmptyDataSource",
+            "No entries in data source.");
         return;
     }
     if (nEntry < fNVertex) [[unlikely]] {
-        Exception<RunMustBeAborted>(fmt::format(
-            "Not enough entries in data source: expected at least {} (number of vertices) entries, got {} entries", fNVertex, nEntry));
+        Exception<RunMustBeAborted>(
+            "Mustard.DataReaderPrimaryGenerator.NotEnoughDataSourceEntries",
+            fmt::format(
+                "Not enough entries in data source: expected at least {} (number of vertices) entries, got {} entries",
+                fNVertex, nEntry));
         return;
     }
 
@@ -111,7 +124,9 @@ auto DataReaderPrimaryGenerator::GeneratePrimaryVertex(G4Event* event) -> void {
     int nGenerated{};
     auto generateChunk{[&](const auto& chunk) {
         if (chunk.empty()) [[unlikely]] {
-            Exception<FatalException>("Failed to read vertex data.");
+            Exception<FatalException>(
+                "Mustard.DataReaderPrimaryGenerator.FailedToReadVertexData",
+                "Failed to read vertex data.");
             return;
         }
         for (auto&& vertex : chunk) {
@@ -139,7 +154,9 @@ auto DataReaderPrimaryGenerator::GeneratePrimaryVertex(G4Event* event) -> void {
         nGenerated += chunk.size();
     }};
     auto resetReader{[this] {
-        Exception<JustWarning>("Data source exhausted. Resetting reader.");
+        Exception<JustWarning>(
+            "Mustard.DataReaderPrimaryGenerator.DataSourceExhausted",
+            "Data source exhausted. Resetting reader.");
         fReader->Reset();
     }};
     if (fReader->Exhausted()) {

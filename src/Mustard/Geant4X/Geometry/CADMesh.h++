@@ -1228,41 +1228,49 @@ namespace Exceptions {
 
 inline void FileNotFound(G4String origin, G4String filepath) {
     Geant4X::Exception<FatalException>(
+        "Mustard.CADMesh.FileNotFound",
         G4String("\nThe file: \n\t") + filepath + "\ncould not be found.",
-        std::source_location::current(), "FileNotFound");
+        std::source_location::current());
 }
 
 inline void LexerError(G4String origin, G4String message) {
     Geant4X::Exception<FatalException>(
+        "Mustard.CADMesh.LexerError",
         G4String("\nThe CAD file appears to contain incorrect syntax:\n\t") + message,
-        std::source_location::current(), "LexerError");
+        std::source_location::current());
 }
 
 inline void ParserError(G4String origin, G4String message) {
     Geant4X::Exception<FatalException>(
+        "Mustard.CADMesh.ParserError",
         G4String("\nThe CAD file appears to contain invalid data:\n\t") + message,
-        std::source_location::current(), "ParserError");
+        std::source_location::current());
 }
 
 inline void ReaderCantReadError(G4String origin, File::Type file_type,
                                 G4String filepath) {
     Geant4X::Exception<FatalException>(
+        "Mustard.CADMesh.ReaderCantReadError",
         G4String("\nThe the reader can't read files of type '") + File::TypeString[file_type] +
             ".'\n\tSpecified the incorrect file type (?) for file:\n\t\t" + filepath,
-        std::source_location::current(), "ReaderCantReadError");
+        std::source_location::current());
 }
 
 inline void MeshNotFound(G4String origin, size_t index) {
     std::stringstream message;
     message << "\nThe mesh with index '" << index << "' could not be found.";
 
-    Geant4X::Exception<FatalException>(message.str(), std::source_location::current(), "MeshNotFound");
+    Geant4X::Exception<FatalException>(
+        "Mustard.CADMesh.MeshNotFound",
+        message.str(),
+        std::source_location::current());
 }
 
 inline void MeshNotFound(G4String origin, G4String name) {
     Geant4X::Exception<FatalException>(
+        "Mustard.CADMesh.MeshNotFound",
         G4String("\nThe mesh with name '") + name + "' could not be found.",
-        std::source_location::current(), "MeshNotFound");
+        std::source_location::current());
 }
 } // namespace Exceptions
 } // namespace CADMesh
@@ -1346,8 +1354,10 @@ TessellatedMesh::GetTessellatedSolid(std::shared_ptr<Mesh> mesh) {
 
     volume_solid->SetSolidClosed(true);
     if (volume_solid->GetNumberOfFacets() == 0) {
-        Geant4X::Exception<FatalException>("The file may be empty.",
-                                           std::source_location::current(), "The loaded mesh has 0 faces.");
+        Geant4X::Exception<FatalException>(
+            "Mustard.CADMesh.EmptyMesh",
+            "The file may be empty.",
+            std::source_location::current());
         return nullptr;
     }
     return volume_solid;

@@ -40,7 +40,9 @@ auto MPIExecutive::CheckSequential() const -> void {
     if (worldComm.size() == 1) {
         return;
     }
-    MasterException(FatalException, "Interactive session must be run with only 1 process.");
+    MasterException<FatalException>(
+        "Mustard.MPIExecutive.InteractiveSessionRequiresSingleProcess",
+        "Interactive session must be run with only 1 process.");
 }
 
 auto MPIExecutive::Execute(const std::string& macro) const -> void {

@@ -87,14 +87,18 @@ auto RegisterSD(gsl::not_null<G4LogicalVolume*> logic, gsl::not_null<G4VSensitiv
             sdManager->AddNewDetector(sd);
         }
     } else if (logic->GetSensitiveDetector() != sd) {
-        Geant4X::Exception<JustWarning>(fmt::format(
-            "Attempting to register SD multiple times for \"{}\" is currently not supported "
-            "(G4MultiSensitiveDetector not supported currently), skipping.",
-            logic->GetName()));
+        Geant4X::Exception<JustWarning>(
+            "Mustard.DefinitionBase.MultipleSdNotSupported",
+            fmt::format(
+                "Attempting to register SD multiple times for \"{}\" is currently not supported "
+                "(G4MultiSensitiveDetector not supported currently), skipping.",
+                logic->GetName()));
     } else {
-        Geant4X::Exception<JustWarning>(fmt::format(
-            "Attempting to register the same SD multiple times for \"{}\", skipping.",
-            logic->GetName()));
+        Geant4X::Exception<JustWarning>(
+            "Mustard.DefinitionBase.SameSdRegisteredTwice",
+            fmt::format(
+                "Attempting to register the same SD multiple times for \"{}\", skipping.",
+                logic->GetName()));
     }
 }
 

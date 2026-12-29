@@ -99,12 +99,16 @@ auto HadronDecayInstaller::Install() -> void {
         for (auto&& state : states) {
             const std::string name{state.parentName};
             if (not seen.insert(name).second) [[unlikely]] {
-                Exception<FatalException>(fmt::format("Duplicate state '{}' in the runtime headers.", name));
+                Exception<FatalException>(
+                    "Mustard.HadronDecayInstaller.DuplicateState",
+                    fmt::format("Duplicate state '{}' in the runtime headers.", name));
             }
             if (state.firstChannel < 0 or state.channelCount <= 0 or state.firstChannel + state.channelCount > ssize(channelSpan)) [[unlikely]] {
-                Exception<FatalException>(fmt::format(
-                    "State '{}' has a channel range outside its header (first={}, count={}, total={}).",
-                    name, state.firstChannel, state.channelCount, ssize(channelSpan)));
+                Exception<FatalException>(
+                    "Mustard.HadronDecayInstaller.ChannelRangeOutsideHeader",
+                    fmt::format(
+                        "State '{}' has a channel range outside its header (first={}, count={}, total={}).",
+                        name, state.firstChannel, state.channelCount, ssize(channelSpan)));
             }
             const auto particle{particleTable->FindParticle(G4String{name})};
             if (particle == nullptr) {
@@ -408,24 +412,30 @@ auto HadronDecayInstaller::CheckAndWarn() -> void {
     fCheckValid = true;
 
     if (not fSkipped.empty()) {
-        MasterException<JustWarning>(fmt::format(
-            "Skipped {} expected state(s) because of the live particle table; "
-            "run /Mustard/Physics/HadronDecay/Status for the list.",
-            ssize(fSkipped)));
+        MasterException<JustWarning>(
+            "Mustard.HadronDecayInstaller.SkippedStates",
+            fmt::format(
+                "Skipped {} expected state(s) because of the live particle table; "
+                "run /Mustard/Physics/HadronDecay/Status for the list.",
+                ssize(fSkipped)));
     }
     if (not fInstallWarnings.empty()) {
-        MasterException<JustWarning>(fmt::format(
-            "{} installation warning(s) about particle encoding or short-lived flag differences; "
-            "run /Mustard/Physics/HadronDecay/Status for the list.",
-            ssize(fInstallWarnings)));
+        MasterException<JustWarning>(
+            "Mustard.HadronDecayInstaller.InstallationWarnings",
+            fmt::format(
+                "{} installation warning(s) about particle encoding or short-lived flag differences; "
+                "run /Mustard/Physics/HadronDecay/Status for the list.",
+                ssize(fInstallWarnings)));
     }
     if (fCheck.noOpenNominal > 0 or fCheck.noOpenFloor > 0 or fCheck.shortLivedLimitViolations > 0 or fCheck.unknownClasses > 0) {
-        MasterException<JustWarning>(fmt::format(
-            "Post-install check of {} installed decay tables ({} hadron) found {} no-open at nominal mass, "
-            "{} no-open at the dynamic floor, {} short-lived limit violation(s), and {} unknown-class table(s); "
-            "the installed tables are not fail-closed.",
-            fCheck.installedTables, fCheck.installedHadronTables, fCheck.noOpenNominal, fCheck.noOpenFloor,
-            fCheck.shortLivedLimitViolations, fCheck.unknownClasses));
+        MasterException<JustWarning>(
+            "Mustard.HadronDecayInstaller.PostInstallCheckFailed",
+            fmt::format(
+                "Post-install check of {} installed decay tables ({} hadron) found {} no-open at nominal mass, "
+                "{} no-open at the dynamic floor, {} short-lived limit violation(s), and {} unknown-class table(s); "
+                "the installed tables are not fail-closed.",
+                fCheck.installedTables, fCheck.installedHadronTables, fCheck.noOpenNominal, fCheck.noOpenFloor,
+                fCheck.shortLivedLimitViolations, fCheck.unknownClasses));
     }
 }
 
@@ -434,9 +444,11 @@ auto HadronDecayInstaller::BuildTable(const G4ParticleDefinition& parent, const 
     skipReason.clear();
     const std::string stateName{state.parentName};
     if (state.firstChannel < 0 or state.channelCount <= 0 or ssize(channels) != state.channelCount) [[unlikely]] {
-        Exception<FatalException>(fmt::format(
-            "State '{}' has an invalid channel range (first={}, count={}, available={}).",
-            stateName, state.firstChannel, state.channelCount, ssize(channels)));
+        Exception<FatalException>(
+            "Mustard.HadronDecayInstaller.InvalidChannelRange",
+            fmt::format(
+                "State '{}' has an invalid channel range (first={}, count={}, available={}).",
+                stateName, state.firstChannel, state.channelCount, ssize(channels)));
     }
 
     static_assert(PhaseSpaceDecayChannel::MaxDaughters() == HadronDecayDataCommon::PhaseSpaceMaxDaughters());
@@ -452,24 +464,32 @@ auto HadronDecayInstaller::BuildTable(const G4ParticleDefinition& parent, const 
             (fixedG4Table ? ch.channelType == ChannelType::FromG4Default : ch.channelType == ChannelType::Physical) or
             ch.channelType == ChannelType::TechnicalFallback};
         if (not channelTypeOK) [[unlikely]] {
-            Exception<FatalException>(fmt::format(
-                "Channel of state '{}' has a channel type inconsistent with its source header.", stateName));
+            Exception<FatalException>(
+                "Mustard.HadronDecayInstaller.ChannelTypeMismatch",
+                fmt::format(
+                    "Channel of state '{}' has a channel type inconsistent with its source header.", stateName));
         }
         if (not std::isfinite(ch.branchingRatio) or ch.branchingRatio <= 0 or ch.branchingRatio > 1) [[unlikely]] {
-            Exception<FatalException>(fmt::format(
-                "Channel of state '{}' has branching ratio {:.17g} outside (0, 1].",
-                stateName, ch.branchingRatio));
+            Exception<FatalException>(
+                "Mustard.HadronDecayInstaller.InvalidBranchingRatio",
+                fmt::format(
+                    "Channel of state '{}' has branching ratio {:.17g} outside (0, 1].",
+                    stateName, ch.branchingRatio));
         }
         const auto n{ch.daughterCount};
         if (n < 1 or n > phaseSpaceLimit) [[unlikely]] {
-            Exception<FatalException>(fmt::format(
-                "Channel of state '{}' has {} daughters; the supported range is 1 to {}.",
-                stateName, n, phaseSpaceLimit));
+            Exception<FatalException>(
+                "Mustard.HadronDecayInstaller.UnsupportedDaughterCount",
+                fmt::format(
+                    "Channel of state '{}' has {} daughters; the supported range is 1 to {}.",
+                    stateName, n, phaseSpaceLimit));
         }
         if (isShortLived and n > shortLivedLimit) [[unlikely]] {
-            Exception<FatalException>(fmt::format(
-                "Channel of state '{}' has {} daughters, exceeding the short-lived decay limit of {}.",
-                stateName, n, shortLivedLimit));
+            Exception<FatalException>(
+                "Mustard.HadronDecayInstaller.ShortLivedDaughterCountExceeded",
+                fmt::format(
+                    "Channel of state '{}' has {} daughters, exceeding the short-lived decay limit of {}.",
+                    stateName, n, shortLivedLimit));
         }
         switch (ch.channelClass) {
         case ChannelClass::PhaseSpace:
@@ -479,20 +499,26 @@ auto HadronDecayInstaller::BuildTable(const G4ParticleDefinition& parent, const 
         case ChannelClass::NeutronBeta:
         case ChannelClass::PionRadiative:
             if (n != 3) [[unlikely]] {
-                Exception<FatalException>(fmt::format(
-                    "Special channel of state '{}' has {} daughters; expected 3.",
-                    stateName, n));
+                Exception<FatalException>(
+                    "Mustard.HadronDecayInstaller.SpecialChannelDaughterCount",
+                    fmt::format(
+                        "Special channel of state '{}' has {} daughters; expected 3.",
+                        stateName, n));
             }
             break;
         default:
-            Exception<FatalException>(fmt::format(
-                "Channel of state '{}' has an unknown channel class.", stateName));
+            Exception<FatalException>(
+                "Mustard.HadronDecayInstaller.UnknownChannelClass",
+                fmt::format(
+                    "Channel of state '{}' has an unknown channel class.", stateName));
         }
         for (int j{}; j < n; ++j) {
             const auto daughterName{ch.daughterName[j]};
             if (daughterName.empty()) [[unlikely]] {
-                Exception<FatalException>(fmt::format(
-                    "Channel of state '{}' has an empty daughter name at slot {}.", stateName, j));
+                Exception<FatalException>(
+                    "Mustard.HadronDecayInstaller.EmptyDaughterName",
+                    fmt::format(
+                        "Channel of state '{}' has an empty daughter name at slot {}.", stateName, j));
             }
             if (particleTable->FindParticle(G4String{daughterName}) == nullptr) {
                 skipReason = fmt::format("missing daughter '{}'", daughterName);
@@ -502,8 +528,10 @@ auto HadronDecayInstaller::BuildTable(const G4ParticleDefinition& parent, const 
         sumBR += ch.branchingRatio;
     }
     if (not muc::isclose(sumBR, 1.)) [[unlikely]] {
-        Exception<FatalException>(fmt::format(
-            "State '{}' branching fractions sum to {:.17g}, expected 1.", stateName, sumBR));
+        Exception<FatalException>(
+            "Mustard.HadronDecayInstaller.BranchingRatiosNotNormalized",
+            fmt::format(
+                "State '{}' branching fractions sum to {:.17g}, expected 1.", stateName, sumBR));
     }
 
     auto table{std::make_unique<G4DecayTable>()};
@@ -536,24 +564,32 @@ auto HadronDecayInstaller::BuildTable(const G4ParticleDefinition& parent, const 
             channel = std::make_unique<G4PionRadiativeDecayChannel>(parentName, temporaryBR);
             break;
         default:
-            Exception<FatalException>(fmt::format(
-                "State '{}' has an unsupported channel class while building.", stateName));
+            Exception<FatalException>(
+                "Mustard.HadronDecayInstaller.UnsupportedChannelClass",
+                fmt::format(
+                    "State '{}' has an unsupported channel class while building.", stateName));
         }
         if (channel == nullptr or channel->GetParent() != &parent) [[unlikely]] {
-            Exception<FatalException>(fmt::format(
-                "Could not construct a channel for state '{}' with parent '{}'.",
-                stateName, parentName));
+            Exception<FatalException>(
+                "Mustard.HadronDecayInstaller.ChannelConstructionFailed",
+                fmt::format(
+                    "Could not construct a channel for state '{}' with parent '{}'.",
+                    stateName, parentName));
         }
         table->Insert(channel.release());
         if (table->entries() != i + 1) [[unlikely]] {
-            Exception<FatalException>(fmt::format(
-                "Geant4 decay table rejected channel {} of state '{}'.", i, stateName));
+            Exception<FatalException>(
+                "Mustard.HadronDecayInstaller.DecayTableRejectedChannel",
+                fmt::format(
+                    "Geant4 decay table rejected channel {} of state '{}'.", i, stateName));
         }
     }
     if (table->entries() != ssize(channels)) [[unlikely]] {
-        Exception<FatalException>(fmt::format(
-            "Built {} channels for state '{}', expected {}.",
-            table->entries(), stateName, ssize(channels)));
+        Exception<FatalException>(
+            "Mustard.HadronDecayInstaller.ChannelCountMismatch",
+            fmt::format(
+                "Built {} channels for state '{}', expected {}.",
+                table->entries(), stateName, ssize(channels)));
     }
     for (int i{}; i < ssize(channels); ++i) {
         table->GetDecayChannel(i)->SetBR(channels[i].branchingRatio);

@@ -1307,14 +1307,20 @@ const auto alpha{1 / 137.035999084};
 ### Logging and Errors
 - Code that is a Geant4 extension (process, channel, physics list, geometry, ...) uses `Geant4X::Exception<G4ExceptionSeverity>` for its error paths; use `Exception<JustWarning>`/`MasterException<JustWarning>` for warnings that must go through `G4Exception`.
 - Use `MasterException<TYPE>` when the report/abort is intended to appear on all processes (master abort propagates to all processes); never hide a condition that every rank must handle.
+- Every `Geant4X::Exception`/`MasterException` call passes a stable exception code as its first argument, or as its second argument when the severity is a runtime parameter. The recommended format is `<ApplicationOrLibrary>.<ClassOrModule>.<Description>` (for example `Mustard.HadronDecayMakeSpinPhysics.HadronNotDefined`): the application or library, the class or module that raises the error, then a short CamelCase description. Keep the code unchanged when the message wording changes, and reuse the same code for sites that report the same condition.
+- Use the template-severity form (`Exception<S>`, `MasterException<S>`) when the severity is fixed, and the runtime-severity overload only when the severity varies at runtime.
 - Non-Geant4 Mustard code uses ordinary `(Master)PrintInfo/Warning/Error` and `Throw`; do not force `G4Exception` into ordinary utility/test code.
 - Do not repeat the source or class name in messages passed to `Geant4X::Exception`, `MasterException`, or `(Master)PrintWarning`; these helpers report the source location automatically. State the problem and the offending value instead.
 
 ```cpp
 // × Redundant: the helper already reports the source location and function/class
-Geant4X::Exception<FatalException>("HadronDecayInstaller: Unknown decay channel 'pi0'.");
+Geant4X::Exception<FatalException>(
+    "Mustard.HadronDecayInstaller.UnknownDecayChannel",
+    "HadronDecayInstaller: Unknown decay channel 'pi0'.");
 // √
-Geant4X::Exception<FatalException>("Unknown decay channel 'pi0'.");
+Geant4X::Exception<FatalException>(
+    "Mustard.HadronDecayInstaller.UnknownDecayChannel",
+    "Unknown decay channel 'pi0'.");
 ```
 
 ### Lambda Expressions
@@ -1587,6 +1593,7 @@ public:
 - [ ] Use GSL `Expects()` for preconditions and `Ensures()` for postconditions
 - [ ] Minimize use of `assert`
 - [ ] Use `Geant4X::Exception`/`MasterException<G4ExceptionSeverity>` for Geant4-extension error paths, and `(Master)PrintInfo/Warning/Error`/`Throw` outside Geant4 extensions
+- [ ] Pass a stable `<ApplicationOrLibrary>.<ClassOrModule>.<Description>` exception code to `Geant4X::Exception`/`MasterException` (first argument, or second when the severity is a runtime parameter)
 - [ ] Do not repeat the source or class name in `Geant4X::Exception`, `MasterException`, or `(Master)PrintWarning` messages; those helpers report the source location automatically
 - [ ] Mark branches entering `Geant4X::Exception`/`MasterException` or `G4Exception` as `[[unlikely]]` when applicable; none of them is `[[noreturn]]`, even for fatal severities
 - [ ] Catch exceptions only where they are resolved locally; otherwise do not catch them (uncaught exceptions are acceptable)
