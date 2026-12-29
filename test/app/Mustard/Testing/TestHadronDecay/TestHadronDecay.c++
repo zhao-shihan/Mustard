@@ -20,7 +20,7 @@
 #include "Mustard/Env/MPIMonteCarloEnv.h++"
 #include "Mustard/Geant4X/Decay/HadronDecayMakeSpin.h++"
 #include "Mustard/Geant4X/DecayChannel/PhaseSpaceDecayChannel.h++"
-#include "Mustard/Geant4X/Physics/HadronDecayData/FixG4HadronDecayTableData.h++"
+#include "Mustard/Geant4X/Physics/HadronDecayData/FixedG4HadronDecayTableData.h++"
 #include "Mustard/Geant4X/Physics/HadronDecayData/HadronDecayDataCommon.h++"
 #include "Mustard/Geant4X/Physics/HadronDecayData/PDGHadronDecayData.h++"
 #include "Mustard/Geant4X/Physics/HadronDecayInstaller.h++"
@@ -103,7 +103,7 @@ using HData::ChannelType;
 using HData::HadronDecayDataCommon;
 using Mustard::Geant4X::PhaseSpaceDecayChannel;
 using Mustard::Geant4X::Decay::HadronDecayMakeSpin;
-using Mustard::Geant4X::Physics::FixG4HadronDecayTableData;
+using Mustard::Geant4X::Physics::FixedG4HadronDecayTableData;
 using Mustard::Geant4X::Physics::HadronDecayInstaller;
 using Mustard::Geant4X::Physics::HadronDecayMakeSpinPhysics;
 using Mustard::Geant4X::Physics::HadronDecayPhysics;
@@ -303,7 +303,7 @@ auto TargetStateNames() -> std::unordered_set<std::string> {
     for (auto&& state : std::as_const(generatedStates)) {
         result.emplace(std::string{state.parentName});
     }
-    const auto fixedStates{FixG4HadronDecayTableData::StateTable()};
+    const auto fixedStates{FixedG4HadronDecayTableData::StateTable()};
     for (auto&& state : std::as_const(fixedStates)) {
         result.emplace(std::string{state.parentName});
     }
@@ -324,7 +324,7 @@ auto FindMissingDaughterCandidate() -> std::optional<MissingDaughterCandidate> {
         }
     }};
     collect(PDGHadronDecayData::StateTable(), PDGHadronDecayData::ChannelTable());
-    collect(FixG4HadronDecayTableData::StateTable(), FixG4HadronDecayTableData::ChannelTable());
+    collect(FixedG4HadronDecayTableData::StateTable(), FixedG4HadronDecayTableData::ChannelTable());
 
     const auto tryStates{[&](const auto& states, const auto& channels) -> std::optional<MissingDaughterCandidate> {
         const std::span<const ChannelData> channelSpan{channels};
@@ -353,7 +353,7 @@ auto FindMissingDaughterCandidate() -> std::optional<MissingDaughterCandidate> {
     if (auto candidate{tryStates(PDGHadronDecayData::StateTable(), PDGHadronDecayData::ChannelTable())}) {
         return candidate;
     }
-    return tryStates(FixG4HadronDecayTableData::StateTable(), FixG4HadronDecayTableData::ChannelTable());
+    return tryStates(FixedG4HadronDecayTableData::StateTable(), FixedG4HadronDecayTableData::ChannelTable());
 }
 
 template<typename AStates, typename AChannels>
@@ -1425,7 +1425,7 @@ auto CheckFallbackSelection(std::string_view testName) -> bool {
         return true;
     }};
     if (not collectFallbackStates(PDGHadronDecayData::StateTable(), PDGHadronDecayData::ChannelTable()) or
-        not collectFallbackStates(FixG4HadronDecayTableData::StateTable(), FixG4HadronDecayTableData::ChannelTable())) {
+        not collectFallbackStates(FixedG4HadronDecayTableData::StateTable(), FixedG4HadronDecayTableData::ChannelTable())) {
         return false;
     }
     if (not CheckCondition(not fallbackStates.empty(), "No installed state has a technical fallback channel")) {
@@ -1574,7 +1574,7 @@ auto CheckFallbackSelection(std::string_view testName) -> bool {
                 return channel.branchingRatio;
             }
         }
-        for (auto&& channel : FixG4HadronDecayTableData::ChannelTable()) {
+        for (auto&& channel : FixedG4HadronDecayTableData::ChannelTable()) {
             if (channel.channelType == ChannelType::TechnicalFallback and channel.branchingRatio < 1.0) {
                 return channel.branchingRatio;
             }
@@ -1715,8 +1715,8 @@ auto TestHadronDecay::Main(int argc, char* argv[]) const -> int {
 
     if (not CheckCondition(PDGHadronDecayData::StateCount() == 346 and PDGHadronDecayData::ChannelCount() == 4866,
                            fmt::format("generated header has {}/{} states/channels, expected 346/4866", PDGHadronDecayData::StateCount(), PDGHadronDecayData::ChannelCount())) or
-        not CheckCondition(FixG4HadronDecayTableData::StateCount() == 48 and FixG4HadronDecayTableData::ChannelCount() == 213,
-                           fmt::format("fixed G4-default header has {}/{} states/channels, expected 48/213", FixG4HadronDecayTableData::StateCount(), FixG4HadronDecayTableData::ChannelCount()))) {
+        not CheckCondition(FixedG4HadronDecayTableData::StateCount() == 48 and FixedG4HadronDecayTableData::ChannelCount() == 213,
+                           fmt::format("fixed G4-default header has {}/{} states/channels, expected 48/213", FixedG4HadronDecayTableData::StateCount(), FixedG4HadronDecayTableData::ChannelCount()))) {
         return EXIT_FAILURE;
     }
     const auto targeted{TargetStateNames()};
@@ -1829,7 +1829,7 @@ auto TestHadronDecay::Main(int argc, char* argv[]) const -> int {
         return EXIT_FAILURE;
     }
     if (not CheckHeaderTables(PDGHadronDecayData::StateTable(), PDGHadronDecayData::ChannelTable(), true) or
-        not CheckHeaderTables(FixG4HadronDecayTableData::StateTable(), FixG4HadronDecayTableData::ChannelTable(), false)) {
+        not CheckHeaderTables(FixedG4HadronDecayTableData::StateTable(), FixedG4HadronDecayTableData::ChannelTable(), false)) {
         return EXIT_FAILURE;
     }
     if (not CountDecayIntegrity(static_cast<int>(expectedLiveTables))) {
@@ -2166,7 +2166,7 @@ auto TestHadronDecay::Main(int argc, char* argv[]) const -> int {
                            "generated states {}; fixed G4-default states {}; untouched G4-default tables {}.",
                            testName, ssize(baseline), ssize(originals), missingTargeted,
                            originals.at("Bc+").entries, originals.at("Bc-").entries,
-                           PDGHadronDecayData::StateCount(), FixG4HadronDecayTableData::StateCount(), untouchedBaseline);
+                           PDGHadronDecayData::StateCount(), FixedG4HadronDecayTableData::StateCount(), untouchedBaseline);
     Mustard::MasterPrintLn("{}: {} tables verified; PreInit-disable/Idle-enable lifecycle, four UI commands, Bc-first build, "
                            "missing-daughter whole-parent skip, 12 spin hadrons and polarization checks passed.",
                            testName, fPhysicsList);

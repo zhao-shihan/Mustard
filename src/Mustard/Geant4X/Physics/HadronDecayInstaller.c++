@@ -19,7 +19,7 @@
 #include "Mustard/Env/BasicEnv.h++"
 #include "Mustard/Geant4X/DecayChannel/PhaseSpaceDecayChannel.h++"
 #include "Mustard/Geant4X/Management/Exception.h++"
-#include "Mustard/Geant4X/Physics/HadronDecayData/FixG4HadronDecayTableData.h++"
+#include "Mustard/Geant4X/Physics/HadronDecayData/FixedG4HadronDecayTableData.h++"
 #include "Mustard/Geant4X/Physics/HadronDecayData/HadronDecayDataCommon.h++"
 #include "Mustard/Geant4X/Physics/HadronDecayData/PDGHadronDecayData.h++"
 #include "Mustard/Geant4X/Physics/HadronDecayInstaller.h++"
@@ -138,7 +138,7 @@ auto HadronDecayInstaller::Install() -> void {
         }
     }};
     buildStates(PDGHadronDecayData::StateTable(), PDGHadronDecayData::ChannelTable(), true, false);
-    buildStates(FixG4HadronDecayTableData::StateTable(), FixG4HadronDecayTableData::ChannelTable(), false, true);
+    buildStates(FixedG4HadronDecayTableData::StateTable(), FixedG4HadronDecayTableData::ChannelTable(), false, true);
 
     fApplied.reserve(pending.size());
     for (auto&& entry : pending) {
@@ -177,12 +177,12 @@ auto HadronDecayInstaller::Status() const -> void {
     Mustard::MasterPrintLn(
         "Data: PDG {}; G4 snapshot {} (compiled {}); physical SHA-256 {}; fix SHA-256 {}.",
         HadronDecayDataCommon::PDGEdition(), HadronDecayDataCommon::G4Version(), CompileTimeG4Version(),
-        PDGHadronDecayData::DataSHA256(), FixG4HadronDecayTableData::DataSHA256());
+        PDGHadronDecayData::DataSHA256(), FixedG4HadronDecayTableData::DataSHA256());
     Mustard::MasterPrintLn(
         "Header contract: {} generated states/{} channels; {} fixed G4-default states/{} channels; "
         "daughter limits phase-space={} short-lived={}.",
         PDGHadronDecayData::StateCount(), PDGHadronDecayData::ChannelCount(),
-        FixG4HadronDecayTableData::StateCount(), FixG4HadronDecayTableData::ChannelCount(),
+        FixedG4HadronDecayTableData::StateCount(), FixedG4HadronDecayTableData::ChannelCount(),
         HadronDecayDataCommon::PhaseSpaceMaxDaughters(),
         HadronDecayDataCommon::ShortLivedDecayMaxDaughters());
     if (not fBuilt) {
@@ -215,7 +215,7 @@ auto HadronDecayInstaller::Status() const -> void {
         "Applied tables: {}/{} generated states ({} channels), {}/{} fixed G4-default states ({} channels); "
         "captured originals={}; skipped expected states={}; installation warnings={}.",
         generatedStates, PDGHadronDecayData::StateCount(), generatedChannels,
-        fixedStates, FixG4HadronDecayTableData::StateCount(),
+        fixedStates, FixedG4HadronDecayTableData::StateCount(),
         fixedChannels, capturedOriginals, ssize(fSkipped), ssize(fInstallWarnings));
     if (fCheckValid and fInstalled) {
         const auto appliedStates{generatedStates + fixedStates};
@@ -307,7 +307,7 @@ auto HadronDecayInstaller::Version() const -> void {
     Mustard::MasterPrintLn(
         "Hadron decay data version: PDG {}; G4 snapshot {} (compiled {}); physical SHA-256 {}; fix SHA-256 {}.",
         HadronDecayDataCommon::PDGEdition(), HadronDecayDataCommon::G4Version(), CompileTimeG4Version(),
-        PDGHadronDecayData::DataSHA256(), FixG4HadronDecayTableData::DataSHA256());
+        PDGHadronDecayData::DataSHA256(), FixedG4HadronDecayTableData::DataSHA256());
 }
 
 auto HadronDecayInstaller::Apply() -> void {
