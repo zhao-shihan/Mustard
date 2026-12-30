@@ -30,7 +30,7 @@ namespace Mustard::Geant4X::inline Physics::inline HadronDecayData {
 
 /// @brief Runtime PDG hadron decay tables for Geant4 decay construction.
 ///
-/// Each state's channels are in the validated G4DecayTable insertion order.
+/// Each state's channels are in the final G4DecayTable insertion order.
 /// Phase-space channels are built with
 /// Mustard::Geant4X::PhaseSpaceDecayChannel (sampler-consistent
 /// IsOKWithParentMass predicate and dynamic daughter-mass sampling for
@@ -41,21 +41,15 @@ namespace Mustard::Geant4X::inline Physics::inline HadronDecayData {
 class PDGHadronDecayData {
 public:
     /// @brief Returns all channel records, grouped by state in table order.
-    static constexpr auto ChannelTable() -> auto { return std::span{fgChannelData, fgChannelCount}; }
+    static constexpr auto ChannelTable() -> auto { return std::span{fgChannelData}; }
     /// @brief Returns all generated states.
-    static constexpr auto StateTable() -> auto { return std::span{fgStateData, fgStateCount}; }
+    static constexpr auto StateTable() -> auto { return std::span{fgStateData}; }
     /// @brief Returns the number of generated channels.
-    static constexpr auto ChannelCount() -> auto { return fgChannelCount; }
+    static constexpr auto ChannelCount() -> auto { return static_cast<int>(std::ssize(fgChannelData)); }
     /// @brief Returns the number of generated states.
-    static constexpr auto StateCount() -> auto { return fgStateCount; }
-    /// @brief Returns the SHA-256 of the canonical table payload, not of this header file.
-    static constexpr auto DataSHA256() -> auto { return fgDataSHA256; }
+    static constexpr auto StateCount() -> auto { return static_cast<int>(std::ssize(fgStateData)); }
 
 private:
-    static constexpr int fgChannelCount{4866};
-    static constexpr int fgStateCount{346};
-    static constexpr std::string_view fgDataSHA256{"4713257dae8ce76b595e633cb9868bba13f6ca9df1e35363a964dc3ee3f83bb7"};
-
     // clang-format off
     static constexpr ChannelData fgChannelData[]{
         // pi0
@@ -5622,8 +5616,5 @@ private:
     };
     // clang-format on
 };
-
-static_assert(ssize(PDGHadronDecayData::ChannelTable()) == PDGHadronDecayData::ChannelCount());
-static_assert(ssize(PDGHadronDecayData::StateTable()) == PDGHadronDecayData::StateCount());
 
 } // namespace Mustard::Geant4X::inline Physics::inline HadronDecayData
