@@ -1315,11 +1315,11 @@ const auto alpha{1 / 137.035999084};
 ```cpp
 // × Redundant: the helper already reports the source location and function/class
 Geant4X::Exception<FatalException>(
-    "Mustard.HadronDecayInstaller.UnknownDecayChannel",
-    "HadronDecayInstaller: Unknown decay channel 'pi0'.");
+    "Mustard.HadronDecayPhysics.UnknownDecayChannel",
+    "HadronDecayPhysics: Unknown decay channel 'pi0'.");
 // √
 Geant4X::Exception<FatalException>(
-    "Mustard.HadronDecayInstaller.UnknownDecayChannel",
+    "Mustard.HadronDecayPhysics.UnknownDecayChannel",
     "Unknown decay channel 'pi0'.");
 ```
 
