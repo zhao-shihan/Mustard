@@ -59,6 +59,7 @@
 #include "Mustard/Testing/TestSingleton/TestSingleton.h++"
 #include "Mustard/Testing/TestStatistic/TestStatistic.h++"
 #include "Mustard/Testing/TestStatisticalTest/TestStatisticalTest.h++"
+#include "Mustard/Testing/TestTauDecay/TestTauDecay.h++"
 #include "Mustard/Testing/TestUnifiedRandomEngine/TestUnifiedRandomEngine.h++"
 #include "Mustard/Testing/TestUniform/TestUniform.h++"
 #include "Mustard/Testing/TestVectorConcept/TestVectorConcept.h++"
@@ -170,6 +171,7 @@ auto main(int argc, char* argv[]) -> int {
     launcher.AddSubprogram<TestStatisticalTSquaredTest>();
     launcher.AddSubprogram<TestStatisticalTTest>();
     launcher.AddSubprogram<TestStatisticalZTest>();
+    launcher.AddSubprogram<TestTauDecay>();
     launcher.AddSubprogram<TestUnifiedRandomEngine>();
     launcher.AddSubprogram<TestUniform>();
     launcher.AddSubprogram<TestVectorConcept>();

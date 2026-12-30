@@ -277,6 +277,10 @@ echo "  -> ./MustardTest TestStatisticalTSquaredTest"
 echo "  -> ./MustardTest TestStatisticalChiSquaredTest"
 ./MustardTest TestStatisticalChiSquaredTest
 
+echo "Running TestTauDecay..."
+echo "  -> ./MustardTest TestTauDecay"
+./MustardTest TestTauDecay
+
 echo "Running TestUnifiedRandomEngine/TestUnifiedRandomEngine..."
 echo "  -> ./MustardTest TestUnifiedRandomEngine"
 ./MustardTest TestUnifiedRandomEngine

@@ -121,6 +121,7 @@ jobs:
           - TestSingleton-TestSingleton
           - TestStatistic0-TestStatistic1-TestStatistic2-TestStatistic3-TestStatistic4-TestStatistic5-TestStatistic6-TestStatistic7-TestStatistic8-TestStatistic9-TestStatistic10
           - TestStatisticalTTest-TestStatisticalZTest-TestStatisticalTSquaredTest-TestStatisticalChiSquaredTest
+          - TestTauDecay
           - TestUnifiedRandomEngine-TestUnifiedRandomEngine
           - TestVectorConcept
           - TestXoshiro256Plus-TestXoshiro256PlusPlus-TestXoshiro256StarStar-TestXoshiro512Plus-TestXoshiro512PlusPlus-TestXoshiro512StarStar
@@ -309,6 +310,9 @@ jobs:
                   ./MustardTest TestStatisticalZTest
                   ./MustardTest TestStatisticalTSquaredTest
                   ./MustardTest TestStatisticalChiSquaredTest
+                  ;;
+                "TestTauDecay")
+                  ./MustardTest TestTauDecay
                   ;;
                 "TestUnifiedRandomEngine-TestUnifiedRandomEngine")
                   ./MustardTest TestUnifiedRandomEngine
