@@ -61,7 +61,8 @@ namespace Mustard::Geant4X::inline Physics {
 ///
 /// The unified UI commands `/Mustard/Physics/HadronDecay/{Enable,Status,Dump,
 /// Version}` are delivered to this constructor by `HadronDecayMessenger`.
-/// They are available in `PreInit` and `Idle`.
+/// They are available in `PreInit` and `Idle`. Every instance registers with
+/// the messenger, so all live instances receive these commands.
 class HadronDecayPhysics : public G4VPhysicsConstructor {
 public:
     explicit HadronDecayPhysics(int verbose);

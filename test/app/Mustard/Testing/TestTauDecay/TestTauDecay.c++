@@ -59,13 +59,12 @@ namespace {
 
 namespace TestTauDecaySection {
 
-namespace HData = Mustard::Geant4X::HadronDecayData;
-namespace TData = Mustard::Geant4X::TauDecayData;
-using HData::PDGHadronDecayData;
+using Mustard::Geant4X::HadronTauDecayPhysics;
+using Mustard::Geant4X::PDGHadronDecayData;
+using Mustard::Geant4X::PDGTauDecayData;
 using Mustard::Geant4X::PhaseSpaceDecayChannel;
-using Mustard::Geant4X::Physics::HadronTauDecayPhysics;
-using Mustard::Geant4X::Physics::TauDecayPhysics;
-using TData::PDGTauDecayData;
+using Mustard::Geant4X::StateData;
+using Mustard::Geant4X::TauDecayPhysics;
 using ChannelClass = PDGTauDecayData::ChannelClass;
 using ChannelData = PDGTauDecayData::ChannelData;
 
@@ -391,7 +390,7 @@ auto CheckTauKinematics(std::string_view testName, const G4ParticleDefinition& p
     return true;
 }
 
-auto FindHadronState(std::string_view parentName) -> const HData::StateData* {
+auto FindHadronState(std::string_view parentName) -> const StateData* {
     const auto states{PDGHadronDecayData::StateTable()};
     for (auto&& state : std::as_const(states)) {
         if (state.parentName == parentName) {
@@ -495,8 +494,13 @@ auto TestTauDecay::Main(int argc, char* argv[]) const -> int {
         not CheckTauTable(testName, *tauMinus, false) or not CheckTauTable(testName, *tauPlus, true)) {
         return EXIT_FAILURE;
     }
-    composite.TauDecay().ConstructProcess();
-    composite.HadronDecay().Version();
+    const auto piPlusTable{piPlus->GetDecayTable()};
+    const auto tauMinusTable{tauMinus->GetDecayTable()};
+    composite.ConstructProcess();
+    if (not CheckCondition(piPlus->GetDecayTable() == piPlusTable and tauMinus->GetDecayTable() == tauMinusTable,
+                           "HadronTauDecayPhysics::ConstructProcess changed the decay tables")) {
+        return EXIT_FAILURE;
+    }
     Mustard::MasterPrintLn("{}: HadronTauDecayPhysics applied both hadron and tau decay tables.", testName);
     return EXIT_SUCCESS;
 }

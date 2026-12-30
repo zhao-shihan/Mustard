@@ -28,9 +28,9 @@ class G4ParticleDefinition;
 
 namespace Mustard::Geant4X::inline Physics {
 
-/// @brief Physics constructor installing the complete PDG 2026 tau decay tables.
+/// @brief Physics constructor installing the reconstructed PDG 2026 tau decay tables.
 ///
-/// The tau- table contains every channel in `PDGTauDecayData`. Leptonic
+/// The tau- table contains the 48 reconstructed channels in `PDGTauDecayData`. Leptonic
 /// channels (tau -> e nu nu and tau -> mu nu nu) use
 /// `G4TauLeptonicDecayChannel`; all other channels use
 /// `Mustard::Geant4X::PhaseSpaceDecayChannel`. The tau+ table is obtained by
@@ -48,6 +48,7 @@ class TauDecayPhysics : public G4VPhysicsConstructor {
 public:
     explicit TauDecayPhysics(int verbose);
 
+    /// @brief Build and install the tau decay tables.
     auto ConstructParticle() -> void override;
     /// @brief Nothing to do: the Geant4 `Decay` process is kept.
     auto ConstructProcess() -> void override {}

@@ -28,11 +28,15 @@ HadronTauDecayPhysics::HadronTauDecayPhysics(int verbose) :
 }
 
 auto HadronTauDecayPhysics::ConstructParticle() -> void {
+    fHadronDecay.SetVerboseLevel(verboseLevel);
+    fTauDecay.SetVerboseLevel(verboseLevel);
     fHadronDecay.ConstructParticle();
     fTauDecay.ConstructParticle();
 }
 
 auto HadronTauDecayPhysics::ConstructProcess() -> void {
+    fHadronDecay.SetVerboseLevel(verboseLevel);
+    fTauDecay.SetVerboseLevel(verboseLevel);
     fHadronDecay.ConstructProcess();
     fTauDecay.ConstructProcess();
 }

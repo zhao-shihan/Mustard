@@ -74,6 +74,14 @@ auto TauDecayPhysics::BuildDecayTable(const G4ParticleDefinition& tau, bool tauP
     for (int i{}; i < ssize(channels); ++i) {
         const auto& channel{channels[i]};
         const auto daughterCount{channel.daughterCount};
+        if (daughterCount < 2 or daughterCount > ssize(channel.daughterName)) [[unlikely]] {
+            Exception<FatalException>(
+                "Mustard.TauDecayPhysics.InvalidDaughterCount",
+                fmt::format(
+                    "Decay channel {} of {} has {} daughters; expected 2 to {}.",
+                    i, parentName, daughterCount, ssize(channel.daughterName)));
+            return nullptr;
+        }
         std::array<std::string_view, PhaseSpaceDecayChannel::MaxDaughters()> daughterNames{};
         for (int j{}; j < daughterCount; ++j) {
             const auto name{channel.daughterName[j]};
@@ -86,6 +94,14 @@ auto TauDecayPhysics::BuildDecayTable(const G4ParticleDefinition& tau, bool tauP
                 parentName, channel.branchingRatio, std::span{daughterNames}.first(daughterCount), verboseLevel);
             break;
         case PDGTauDecayData::ChannelClass::TauLeptonic:
+            if (daughterCount != 3) [[unlikely]] {
+                Exception<FatalException>(
+                    "Mustard.TauDecayPhysics.InvalidDaughterCount",
+                    fmt::format(
+                        "Tau leptonic decay channel {} of {} has {} daughters; expected 3.",
+                        i, parentName, daughterCount));
+                return nullptr;
+            }
             decayChannel = std::make_unique<G4TauLeptonicDecayChannel>(
                 G4String{parentName}, channel.branchingRatio, G4String{daughterNames[0]});
             decayChannel->SetVerboseLevel(verboseLevel);
@@ -105,6 +121,7 @@ auto TauDecayPhysics::BuildDecayTable(const G4ParticleDefinition& tau, bool tauP
                     fmt::format(
                         "Cannot resolve daughter '{}' of decay channel {} of {}.",
                         channel.daughterName[j], i, parentName));
+                return nullptr;
             }
         }
         table->Insert(decayChannel.release());
@@ -168,6 +185,14 @@ auto TauDecayPhysics::ConjugateParticleName(std::string_view particleName) -> st
     }
     if (particleName == "anti_kaon0") {
         return "kaon0";
+    }
+    if (particleName != "gamma" and particleName != "pi0" and particleName != "kaon0S" and
+        particleName != "kaon0L" and particleName != "eta" and particleName != "omega" and
+        particleName != "phi") [[unlikely]] {
+        Exception<FatalException>(
+            "Mustard.TauDecayPhysics.UnknownConjugateParticle",
+            fmt::format("Cannot conjugate unknown particle '{}'.", particleName));
+        return {};
     }
     return particleName;
 }

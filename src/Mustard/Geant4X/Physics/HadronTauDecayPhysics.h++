@@ -37,12 +37,18 @@ class HadronTauDecayPhysics : public G4VPhysicsConstructor {
 public:
     explicit HadronTauDecayPhysics(int verbose);
 
+    /// @brief Apply the owned hadron and tau decay physics constructors.
     auto ConstructParticle() -> void override;
+    /// @brief Forward process construction to the owned physics constructors.
     auto ConstructProcess() -> void override;
 
+    /// @brief Return the owned hadron decay physics constructor.
     auto HadronDecay() -> auto& { return fHadronDecay; }
+    /// @brief Return the owned hadron decay physics constructor.
     auto HadronDecay() const -> const auto& { return fHadronDecay; }
+    /// @brief Return the owned tau decay physics constructor.
     auto TauDecay() -> auto& { return fTauDecay; }
+    /// @brief Return the owned tau decay physics constructor.
     auto TauDecay() const -> const auto& { return fTauDecay; }
 
 private:
