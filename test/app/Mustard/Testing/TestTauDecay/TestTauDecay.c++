@@ -22,6 +22,7 @@
 #include "Mustard/Geant4X/Physics/HadronDecayData/PDGHadronDecayData.h++"
 #include "Mustard/Geant4X/Physics/HadronTauDecayPhysics.h++"
 #include "Mustard/Geant4X/Physics/TauDecayData/PDGTauDecayData.h++"
+#include "Mustard/Geant4X/Physics/TauDecayInstaller.h++"
 #include "Mustard/Geant4X/Physics/TauDecayPhysics.h++"
 #include "Mustard/IO/PrettyLog.h++"
 #include "Mustard/IO/Print.h++"
@@ -30,12 +31,10 @@
 #include "G4DecayProducts.hh"
 #include "G4DecayTable.hh"
 #include "G4DynamicParticle.hh"
-#include "G4HadronicParameters.hh"
 #include "G4LorentzVector.hh"
 #include "G4ParticleDefinition.hh"
 #include "G4ParticleTable.hh"
 #include "G4PhaseSpaceDecayChannel.hh"
-#include "G4PhysListFactory.hh"
 #include "G4RunManager.hh"
 #include "G4TauLeptonicDecayChannel.hh"
 #include "G4VDecayChannel.hh"
@@ -64,6 +63,7 @@ using Mustard::Geant4X::PDGHadronDecayData;
 using Mustard::Geant4X::PDGTauDecayData;
 using Mustard::Geant4X::PhaseSpaceDecayChannel;
 using Mustard::Geant4X::StateData;
+using Mustard::Geant4X::TauDecayInstaller;
 using Mustard::Geant4X::TauDecayPhysics;
 using ChannelClass = PDGTauDecayData::ChannelClass;
 using ChannelData = PDGTauDecayData::ChannelData;
@@ -124,7 +124,12 @@ auto ConjugateParticleName(std::string_view particleName) -> std::string_view {
     if (particleName == "anti_kaon0") {
         return "kaon0";
     }
-    return particleName;
+    if (particleName == "gamma" or particleName == "pi0" or particleName == "kaon0S" or
+        particleName == "kaon0L" or particleName == "eta" or particleName == "omega" or
+        particleName == "phi") {
+        return particleName;
+    }
+    return {};
 }
 
 auto FindChannel(std::span<const ChannelData> channels, std::initializer_list<std::string_view> daughters) -> const ChannelData* {
@@ -444,23 +449,16 @@ auto TestTauDecay::Main(int argc, char* argv[]) const -> int {
 
     using namespace TestTauDecaySection;
 
-    G4HadronicParameters::Instance()->SetEnableBCParticles(true);
     G4RunManager runManager{};
     runManager.SetVerboseLevel(0);
-    G4PhysListFactory factory{};
-    const auto physicsList{factory.GetReferencePhysList(G4String{"FTFP_BERT"})};
-    if (not CheckCondition(physicsList != nullptr, "Cannot build physics list 'FTFP_BERT'")) {
-        return EXIT_FAILURE;
-    }
-    runManager.SetUserInitialization(physicsList);
+    runManager.SetUserInitialization(new G4VModularPhysicsList);
 
     if (not CheckDataTable(testName)) {
         return EXIT_FAILURE;
     }
 
     const auto particleTable{G4ParticleTable::GetParticleTable()};
-    TauDecayPhysics tauDecayPhysics{0};
-    tauDecayPhysics.ConstructParticle();
+    TauDecayInstaller{};
     const auto tauMinus{particleTable->FindParticle("tau-")};
     const auto tauPlus{particleTable->FindParticle("tau+")};
     if (not CheckCondition(tauMinus != nullptr and tauPlus != nullptr, "tau particles are not defined")) {
@@ -473,7 +471,27 @@ auto TestTauDecay::Main(int argc, char* argv[]) const -> int {
         return EXIT_FAILURE;
     }
 
-    physicsList->ConstructParticle();
+    TauDecayPhysics tauDecayPhysics{0};
+    const auto tauMinusBeforeWrapper{tauMinus->GetDecayTable()};
+    const auto tauPlusBeforeWrapper{tauPlus->GetDecayTable()};
+    tauDecayPhysics.ConstructParticle();
+    if (not CheckCondition(tauMinus->GetDecayTable() != tauMinusBeforeWrapper and
+                               tauPlus->GetDecayTable() != tauPlusBeforeWrapper,
+                           "TauDecayPhysics did not replace the tau decay tables")) {
+        return EXIT_FAILURE;
+    }
+    const auto installedTauMinusTable{tauMinus->GetDecayTable()};
+    const auto installedTauPlusTable{tauPlus->GetDecayTable()};
+    tauDecayPhysics.ConstructParticle();
+    if (not CheckCondition(tauMinus->GetDecayTable() == installedTauMinusTable and
+                               tauPlus->GetDecayTable() == installedTauPlusTable,
+                           "TauDecayPhysics reinstalled the decay tables on a repeated ConstructParticle")) {
+        return EXIT_FAILURE;
+    }
+    if (not CheckTauTable(testName, *tauMinus, false) or not CheckTauTable(testName, *tauPlus, true)) {
+        return EXIT_FAILURE;
+    }
+
     const auto piPlus{particleTable->FindParticle("pi+")};
     if (not CheckCondition(piPlus != nullptr, "pi+ is not defined")) {
         return EXIT_FAILURE;
@@ -490,12 +508,17 @@ auto TestTauDecay::Main(int argc, char* argv[]) const -> int {
                            "HadronTauDecayPhysics did not replace the tau- decay table")) {
         return EXIT_FAILURE;
     }
+    const auto piPlusTable{piPlus->GetDecayTable()};
+    const auto tauMinusTable{tauMinus->GetDecayTable()};
+    composite.ConstructParticle();
+    if (not CheckCondition(piPlus->GetDecayTable() == piPlusTable and tauMinus->GetDecayTable() == tauMinusTable,
+                           "HadronTauDecayPhysics reinstalled the decay tables on a repeated ConstructParticle")) {
+        return EXIT_FAILURE;
+    }
     if (not CheckHadronTable(testName, *piPlus) or
         not CheckTauTable(testName, *tauMinus, false) or not CheckTauTable(testName, *tauPlus, true)) {
         return EXIT_FAILURE;
     }
-    const auto piPlusTable{piPlus->GetDecayTable()};
-    const auto tauMinusTable{tauMinus->GetDecayTable()};
     composite.ConstructProcess();
     if (not CheckCondition(piPlus->GetDecayTable() == piPlusTable and tauMinus->GetDecayTable() == tauMinusTable,
                            "HadronTauDecayPhysics::ConstructProcess changed the decay tables")) {

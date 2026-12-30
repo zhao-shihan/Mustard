@@ -1315,12 +1315,12 @@ const auto alpha{1 / 137.035999084};
 ```cpp
 // × Redundant: the helper already reports the source location and function/class
 Geant4X::Exception<FatalException>(
-    "Mustard.HadronDecayPhysics.UnknownDecayChannel",
-    "HadronDecayPhysics: Unknown decay channel 'pi0'.");
+    "Mustard.HadronDecayInstaller.StateNotFound",
+    "HadronDecayInstaller: State 'pi0' is not defined in the particle table.");
 // √
 Geant4X::Exception<FatalException>(
-    "Mustard.HadronDecayPhysics.UnknownDecayChannel",
-    "Unknown decay channel 'pi0'.");
+    "Mustard.HadronDecayInstaller.StateNotFound",
+    "State 'pi0' is not defined in the particle table.");
 ```
 
 ### Lambda Expressions

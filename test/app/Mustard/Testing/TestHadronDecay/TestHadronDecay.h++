@@ -20,20 +20,12 @@
 
 #include "Mustard/Application/Subprogram.h++"
 
-#include <string>
-
 namespace Mustard::Testing {
 
 class TestHadronDecay : public Application::Subprogram {
 public:
     TestHadronDecay();
     auto Main(int argc, char* argv[]) const -> int override;
-
-protected:
-    TestHadronDecay(std::string name, std::string description, std::string physicsList);
-
-private:
-    std::string fPhysicsList;
 };
 
 } // namespace Mustard::Testing

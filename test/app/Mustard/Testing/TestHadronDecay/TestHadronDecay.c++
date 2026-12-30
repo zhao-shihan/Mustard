@@ -23,6 +23,7 @@
 #include "Mustard/Geant4X/Physics/HadronDecayData/FixedG4HadronDecayData.h++"
 #include "Mustard/Geant4X/Physics/HadronDecayData/HadronDecayDataCommon.h++"
 #include "Mustard/Geant4X/Physics/HadronDecayData/PDGHadronDecayData.h++"
+#include "Mustard/Geant4X/Physics/HadronDecayInstaller.h++"
 #include "Mustard/Geant4X/Physics/HadronDecayMakeSpinPhysics.h++"
 #include "Mustard/Geant4X/Physics/HadronDecayPhysics.h++"
 #include "Mustard/IO/PrettyLog.h++"
@@ -32,13 +33,11 @@
 #include "Mustard/Testing/TestHadronDecay/TestHadronDecay.h++"
 
 #include "G4AntiNeutrinoMu.hh"
-#include "G4ApplicationState.hh"
 #include "G4DalitzDecayChannel.hh"
 #include "G4DecayProcessType.hh"
 #include "G4DecayProducts.hh"
 #include "G4DecayTable.hh"
 #include "G4DynamicParticle.hh"
-#include "G4HadronicParameters.hh"
 #include "G4KL3DecayChannel.hh"
 #include "G4LorentzVector.hh"
 #include "G4MuonMinus.hh"
@@ -48,7 +47,6 @@
 #include "G4ParticleDefinition.hh"
 #include "G4ParticleTable.hh"
 #include "G4PhaseSpaceDecayChannel.hh"
-#include "G4PhysListFactory.hh"
 #include "G4PionRadiativeDecayChannel.hh"
 #include "G4ProcessManager.hh"
 #include "G4ProcessVector.hh"
@@ -60,7 +58,6 @@
 #include "G4TouchableHandle.hh"
 #include "G4TouchableHistory.hh"
 #include "G4Track.hh"
-#include "G4UImanager.hh"
 #include "G4VDecayChannel.hh"
 #include "G4VExceptionHandler.hh"
 #include "G4VModularPhysicsList.hh"
@@ -77,14 +74,12 @@
 #include <iterator>
 #include <limits>
 #include <memory>
-#include <optional>
 #include <source_location>
 #include <span>
 #include <sstream>
 #include <stdexcept>
 #include <string>
 #include <string_view>
-#include <unordered_map>
 #include <unordered_set>
 #include <utility>
 #include <vector>
@@ -103,20 +98,10 @@ using HData::HadronDecayDataCommon;
 using Mustard::Geant4X::PhaseSpaceDecayChannel;
 using Mustard::Geant4X::Decay::HadronDecayMakeSpin;
 using Mustard::Geant4X::Physics::FixedG4HadronDecayData;
+using Mustard::Geant4X::Physics::HadronDecayInstaller;
 using Mustard::Geant4X::Physics::HadronDecayMakeSpinPhysics;
 using Mustard::Geant4X::Physics::HadronDecayPhysics;
 using Mustard::Geant4X::Physics::PDGHadronDecayData;
-
-struct TableSnapshot {
-    G4DecayTable* pointer{};
-    int entries{};
-    std::string fingerprint;
-};
-
-struct MissingDaughterCandidate {
-    std::string parent;
-    std::string daughter;
-};
 
 class WarningRecorder : public G4VExceptionHandler {
 public:
@@ -179,78 +164,11 @@ auto FindDecayParticle(std::string_view name) -> G4ParticleDefinition* {
     return G4ParticleTable::GetParticleTable()->FindParticle(G4String{name});
 }
 
-auto DecayTableFingerprint(const G4DecayTable* table) -> std::string {
-    if (table == nullptr) {
-        return "<null>";
-    }
-    std::string result{fmt::format("entries={}", table->entries())};
-    for (int i{}; i < table->entries(); ++i) {
-        const auto channel{table->GetDecayChannel(i)};
-        if (channel == nullptr) {
-            result += ";<null>";
-            continue;
-        }
-        result += fmt::format(";{:.17g}", channel->GetBR());
-        result += '[';
-        for (int j{}; j < channel->GetNumberOfDaughters(); ++j) {
-            if (j > 0) {
-                result += ',';
-            }
-            result += channel->GetDaughterName(j);
-        }
-        result += ']';
-    }
-    return result;
-}
-
-auto SnapshotDecayTables() -> std::unordered_map<std::string, TableSnapshot> {
-    std::unordered_map<std::string, TableSnapshot> result;
-    const auto table{G4ParticleTable::GetParticleTable()};
-    const auto iterator{table->GetIterator()};
-    iterator->reset();
-    while ((*iterator)()) {
-        const auto particle{iterator->value()};
-        if (particle == nullptr) {
-            continue;
-        }
-        const auto decay{particle->GetDecayTable()};
-        if (decay == nullptr) {
-            continue;
-        }
-        result.emplace(std::string{particle->GetParticleName()}, TableSnapshot{decay, decay->entries(), DecayTableFingerprint(decay)});
-    }
-    return result;
-}
-
 auto CheckCondition(bool condition, std::string_view message, const std::source_location& location = std::source_location::current()) -> bool {
     if (not condition) {
         PrintError(fmt::format("Check failed: {}{}", message, message.ends_with('.') ? "" : "."), location);
     }
     return condition;
-}
-
-auto CheckDecayTableSnapshot(const std::unordered_map<std::string, TableSnapshot>& actual,
-                             const std::unordered_map<std::string, TableSnapshot>& expected,
-                             bool compareFingerprint,
-                             std::string_view context) -> bool {
-    if (not CheckCondition(ssize(actual) == ssize(expected),
-                           fmt::format("{}: live table count {} != expected {}", context, ssize(actual), ssize(expected)))) {
-        return false;
-    }
-    for (auto&& [name, snapshot] : std::as_const(expected)) {
-        const auto iterator{actual.find(name)};
-        if (not CheckCondition(iterator != actual.end(), fmt::format("{}: expected table '{}' is missing", context, name))) {
-            return false;
-        }
-        if (not CheckCondition(iterator->second.pointer == snapshot.pointer, fmt::format("{}: table '{}' has a different pointer", context, name))) {
-            return false;
-        }
-        if (compareFingerprint and not CheckCondition(iterator->second.fingerprint == snapshot.fingerprint,
-                                                      fmt::format("{}: table '{}' has different content", context, name))) {
-            return false;
-        }
-    }
-    return true;
 }
 
 auto ChannelClassName(ChannelClass channelClass) -> std::string_view {
@@ -295,65 +213,6 @@ auto KnownChannelClass(const G4VDecayChannel& channel) -> bool {
            dynamic_cast<const G4PionRadiativeDecayChannel*>(&channel) != nullptr;
 }
 
-auto TargetStateNames() -> std::unordered_set<std::string> {
-    std::unordered_set<std::string> result;
-    const auto generatedStates{PDGHadronDecayData::StateTable()};
-    for (auto&& state : std::as_const(generatedStates)) {
-        result.emplace(std::string{state.parentName});
-    }
-    const auto fixedStates{FixedG4HadronDecayData::StateTable()};
-    for (auto&& state : std::as_const(fixedStates)) {
-        result.emplace(std::string{state.parentName});
-    }
-    return result;
-}
-
-auto FindMissingDaughterCandidate() -> std::optional<MissingDaughterCandidate> {
-    std::unordered_map<std::string, std::unordered_set<std::string>> daughterParents;
-    const auto collect{[&](const auto& states, const auto& channels) {
-        const std::span<const ChannelData> channelSpan{channels};
-        for (auto&& state : std::as_const(states)) {
-            for (int i{}; i < state.channelCount; ++i) {
-                const auto& channel{channelSpan[state.firstChannel + i]};
-                for (int j{}; j < channel.daughterCount; ++j) {
-                    daughterParents[std::string{channel.daughterName[j]}].emplace(state.parentName);
-                }
-            }
-        }
-    }};
-    collect(PDGHadronDecayData::StateTable(), PDGHadronDecayData::ChannelTable());
-    collect(FixedG4HadronDecayData::StateTable(), FixedG4HadronDecayData::ChannelTable());
-
-    const auto tryStates{[&](const auto& states, const auto& channels) -> std::optional<MissingDaughterCandidate> {
-        const std::span<const ChannelData> channelSpan{channels};
-        for (auto&& state : std::as_const(states)) {
-            for (int i{}; i < state.channelCount; ++i) {
-                const auto& channel{channelSpan[state.firstChannel + i]};
-                for (int j{}; j < channel.daughterCount; ++j) {
-                    const std::string daughter{channel.daughterName[j]};
-                    const auto entry{daughterParents.find(daughter)};
-                    if (entry == daughterParents.end() or ssize(entry->second) != 1) {
-                        continue;
-                    }
-                    if (FindDecayParticle(daughter) == nullptr) {
-                        continue;
-                    }
-                    const auto& spinHadron{HadronDecayMakeSpinPhysics::MakeMuonSpinHadron()};
-                    if (std::ranges::find(spinHadron, std::string_view{daughter}) != spinHadron.end()) {
-                        continue;
-                    }
-                    return MissingDaughterCandidate{*entry->second.begin(), daughter};
-                }
-            }
-        }
-        return std::nullopt;
-    }};
-    if (auto candidate{tryStates(PDGHadronDecayData::StateTable(), PDGHadronDecayData::ChannelTable())}) {
-        return candidate;
-    }
-    return tryStates(FixedG4HadronDecayData::StateTable(), FixedG4HadronDecayData::ChannelTable());
-}
-
 template<typename AStates, typename AChannels>
 auto CheckHeaderTables(const AStates& states, const AChannels& channels, bool generated) -> bool {
     const std::span<const ChannelData> channelSpan{channels};
@@ -361,7 +220,12 @@ auto CheckHeaderTables(const AStates& states, const AChannels& channels, bool ge
     const auto shortLivedMaxDaughters{HadronDecayDataCommon::ShortLivedDecayMaxDaughters()};
     int primaryChannels{};
     int fallbackChannels{};
+    std::unordered_set<std::string_view> stateNames;
     for (auto&& state : std::as_const(states)) {
+        if (not CheckCondition(stateNames.insert(state.parentName).second,
+                               fmt::format("duplicate state '{}'", state.parentName))) {
+            return false;
+        }
         const auto particle{FindDecayParticle(state.parentName)};
         if (not CheckCondition(particle != nullptr, fmt::format("missing state '{}'", state.parentName))) {
             return false;
@@ -388,6 +252,7 @@ auto CheckHeaderTables(const AStates& states, const AChannels& channels, bool ge
             return false;
         }
         const auto daughterLimit{state.shortLived ? shortLivedMaxDaughters : phaseSpaceMaxDaughters};
+        double sumBR{};
         for (int i{}; i < state.channelCount; ++i) {
             const auto& expected{channelSpan[state.firstChannel + i]};
             const auto typeOK{generated ? (expected.channelType == ChannelType::Physical or expected.channelType == ChannelType::TechnicalFallback) : (expected.channelType == ChannelType::FromG4Default or expected.channelType == ChannelType::TechnicalFallback)};
@@ -400,7 +265,12 @@ auto CheckHeaderTables(const AStates& states, const AChannels& channels, bool ge
             } else {
                 ++primaryChannels;
             }
-            if (not CheckCondition(expected.daughterCount >= 1 and expected.daughterCount <= daughterLimit,
+            if (not CheckCondition(std::isfinite(expected.branchingRatio) and expected.branchingRatio > 0 and expected.branchingRatio <= 1,
+                                   fmt::format("state '{}' channel {} has invalid BR {:.17g}", state.parentName, i, expected.branchingRatio))) {
+                return false;
+            }
+            sumBR += expected.branchingRatio;
+            if (not CheckCondition(expected.daughterCount >= 2 and expected.daughterCount <= daughterLimit,
                                    fmt::format("state '{}' channel {} has {} daughters, outside the {} daughter limit of {}", state.parentName, i, expected.daughterCount,
                                                state.shortLived ? "short-lived" : "phase-space", daughterLimit))) {
                 return false;
@@ -410,6 +280,13 @@ auto CheckHeaderTables(const AStates& states, const AChannels& channels, bool ge
                                    fmt::format("state '{}' channel {} is a '{}' channel but has {} daughters, expected 3", state.parentName, i,
                                                ChannelClassName(expected.channelClass), expected.daughterCount))) {
                 return false;
+            }
+            for (int j{}; j < ssize(expected.daughterName); ++j) {
+                const auto populated{not expected.daughterName[j].empty()};
+                if (not CheckCondition(j < expected.daughterCount ? populated : not populated,
+                                       fmt::format("state '{}' channel {} has an invalid daughter slot {}", state.parentName, i, j))) {
+                    return false;
+                }
             }
             const auto channel{table->GetDecayChannel(i)};
             if (not CheckCondition(channel != nullptr, fmt::format("state '{}' channel {} is null", state.parentName, i))) {
@@ -432,7 +309,15 @@ auto CheckHeaderTables(const AStates& states, const AChannels& channels, bool ge
                                        fmt::format("state '{}' channel {} daughter {} '{}' != header '{}'", state.parentName, i, j, channel->GetDaughterName(j), expected.daughterName[j]))) {
                     return false;
                 }
+                if (not CheckCondition(FindDecayParticle(expected.daughterName[j]) != nullptr,
+                                       fmt::format("state '{}' channel {} daughter {} '{}' is not defined", state.parentName, i, j, expected.daughterName[j]))) {
+                    return false;
+                }
             }
+        }
+        if (not CheckCondition(std::abs(sumBR - 1.0) <= 1e-12,
+                               fmt::format("state '{}' header BR sum is {:.17g}, expected 1", state.parentName, sumBR))) {
+            return false;
         }
     }
     const auto expectedPrimary{generated ? 4829 : 184};
@@ -442,13 +327,12 @@ auto CheckHeaderTables(const AStates& states, const AChannels& channels, bool ge
                                       generated ? "generated" : "fixed-G4-default", primaryChannels, fallbackChannels, expectedPrimary, expectedFallback));
 }
 
-auto CountDecayIntegrity(int expectedTables) -> bool {
+auto CountDecayIntegrity() -> bool {
     const auto table{G4ParticleTable::GetParticleTable()};
     const auto iterator{table->GetIterator()};
     iterator->reset();
     const auto dynamicMassFloorFactor{HadronDecayDataCommon::DynamicMassFloorFactor()};
     const auto shortLivedMaxDaughters{HadronDecayDataCommon::ShortLivedDecayMaxDaughters()};
-    int tables{};
     int noOpenNominal{};
     int noOpenFloor{};
     int shortLivedLimitViolations{};
@@ -462,7 +346,6 @@ auto CountDecayIntegrity(int expectedTables) -> bool {
         if (decay == nullptr) {
             continue;
         }
-        ++tables;
         const std::string_view type{particle->GetParticleType()};
         if (type != "meson" and type != "baryon") {
             continue;
@@ -506,8 +389,7 @@ auto CountDecayIntegrity(int expectedTables) -> bool {
             ++unknownClasses;
         }
     }
-    return CheckCondition(tables == expectedTables, fmt::format("live table count {} != expected {}", tables, expectedTables)) and
-           CheckCondition(noOpenNominal == 0, fmt::format("{} live hadron table(s) have no open channel at nominal mass", noOpenNominal)) and
+    return CheckCondition(noOpenNominal == 0, fmt::format("{} live hadron table(s) have no open channel at nominal mass", noOpenNominal)) and
            CheckCondition(noOpenFloor == 0, fmt::format("{} live hadron table(s) have no open channel at the dynamic floor", noOpenFloor)) and
            CheckCondition(shortLivedLimitViolations == 0, fmt::format("{} live short-lived table(s) exceed the short-lived daughter limit of {}", shortLivedLimitViolations, shortLivedMaxDaughters)) and
            CheckCondition(unknownClasses == 0, fmt::format("{} live hadron table(s) contain unknown channel classes", unknownClasses));
@@ -1684,11 +1566,7 @@ auto CheckFallbackSelection(std::string_view testName) -> bool {
 } // namespace
 
 TestHadronDecay::TestHadronDecay() :
-    TestHadronDecay{"TestHadronDecay", "Test the generated hadron decay tables and spin physics with FTFP_BERT.", "FTFP_BERT"} {}
-
-TestHadronDecay::TestHadronDecay(std::string name, std::string description, std::string physicsList) :
-    Subprogram{std::move(name), std::move(description)},
-    fPhysicsList{std::move(physicsList)} {}
+    Subprogram{"TestHadronDecay", "Test the generated hadron decay tables and spin physics."} {}
 
 auto TestHadronDecay::Main(int argc, char* argv[]) const -> int {
     Mustard::CLI::MonteCarloCLI<> cli;
@@ -1697,19 +1575,9 @@ auto TestHadronDecay::Main(int argc, char* argv[]) const -> int {
 
     using namespace TestHadronDecaySection;
 
-    G4HadronicParameters::Instance()->SetEnableBCParticles(true);
     G4RunManager runManager{};
     runManager.SetVerboseLevel(0);
-    G4PhysListFactory factory{};
-    const auto physicsList{factory.GetReferencePhysList(G4String{fPhysicsList})};
-    if (not CheckCondition(physicsList != nullptr, fmt::format("Cannot build physics list '{}'", fPhysicsList))) {
-        return EXIT_FAILURE;
-    }
-    runManager.SetUserInitialization(physicsList);
-    physicsList->ConstructParticle();
-    if (not CheckCondition(G4HadronicParameters::Instance()->EnableBCParticles(), "Bc particle construction must be enabled")) {
-        return EXIT_FAILURE;
-    }
+    runManager.SetUserInitialization(new G4VModularPhysicsList);
 
     if (not CheckCondition(PDGHadronDecayData::StateCount() == 346 and PDGHadronDecayData::ChannelCount() == 4866,
                            fmt::format("generated header has {}/{} states/channels, expected 346/4866", PDGHadronDecayData::StateCount(), PDGHadronDecayData::ChannelCount())) or
@@ -1717,161 +1585,46 @@ auto TestHadronDecay::Main(int argc, char* argv[]) const -> int {
                            fmt::format("fixed G4-default header has {}/{} states/channels, expected 48/213", FixedG4HadronDecayData::StateCount(), FixedG4HadronDecayData::ChannelCount()))) {
         return EXIT_FAILURE;
     }
-    const auto targeted{TargetStateNames()};
-    if (not CheckCondition(ssize(targeted) == 394, fmt::format("expected 394 targeted states, found {}", ssize(targeted)))) {
+
+    // The installer constructor ensures particle definitions, builds all tables,
+    // and replaces the live tables.
+    HadronDecayInstaller{};
+    if (not CheckHeaderTables(PDGHadronDecayData::StateTable(), PDGHadronDecayData::ChannelTable(), true) or
+        not CheckHeaderTables(FixedG4HadronDecayData::StateTable(), FixedG4HadronDecayData::ChannelTable(), false)) {
+        return EXIT_FAILURE;
+    }
+    if (not CountDecayIntegrity()) {
         return EXIT_FAILURE;
     }
 
-    const auto baseline{SnapshotDecayTables()};
-    int untouchedBaseline{};
-    for (auto&& [name, _1] : std::as_const(baseline)) {
-        if (not targeted.contains(name)) {
-            ++untouchedBaseline;
-        }
-    }
-    int missingTargeted{};
-    for (auto&& name : std::as_const(targeted)) {
-        if (not baseline.contains(name)) {
-            ++missingTargeted;
-        }
-    }
-    if (not CheckCondition(ssize(baseline) == 389, fmt::format("expected 389 baseline tables before the Bc-first build, found {}", ssize(baseline))) or
-        not CheckCondition(untouchedBaseline == 28, fmt::format("expected 28 untouched G4-default tables in the baseline, found {}", untouchedBaseline)) or
-        not CheckCondition(missingTargeted == 33, fmt::format("expected 33 targeted states without a baseline table, found {}", missingTargeted))) {
-        return EXIT_FAILURE;
-    }
-    const auto expectedOriginals{ssize(baseline) + missingTargeted};
-    const auto expectedLiveTables{ssize(targeted) + untouchedBaseline};
-    if (not CheckCondition(expectedOriginals == 422 and expectedLiveTables == 422,
-                           fmt::format("expected 422 tables before and after install, got {} and {}", expectedOriginals, expectedLiveTables))) {
-        return EXIT_FAILURE;
-    }
-
-    const auto bcPlus{FindDecayParticle("Bc+")};
-    const auto bcMinus{FindDecayParticle("Bc-")};
-    if (not CheckCondition(bcPlus != nullptr and bcMinus != nullptr, "Bc particles are not defined before install") or
-        not CheckCondition(bcPlus->GetDecayTable() == nullptr and bcMinus->GetDecayTable() == nullptr,
-                           "Bc tables must be absent before HadronDecayPhysics builds them")) {
-        return EXIT_FAILURE;
-    }
-
+    // Cover the physics adapter's lazy installer construction.
     HadronDecayPhysics hadronDecay{0};
-    const auto ui{G4UImanager::GetUIpointer()};
-    // PreInit disable before HadronDecayPhysics builds: the tables must still be built,
-    // and the originals must remain live until an Idle enable.
-    if (not CheckCondition(ui != nullptr and ui->ApplyCommand("/Mustard/Physics/HadronDecay/Enable false") == 0,
-                           "UI PreInit Enable false failed")) {
-        return EXIT_FAILURE;
-    }
-    hadronDecay.ConstructParticle();
-    const auto originals{SnapshotDecayTables()};
-    if (not CheckCondition(ssize(originals) == expectedOriginals,
-                           fmt::format("disabled install left {} live tables, expected {}", ssize(originals), expectedOriginals))) {
-        return EXIT_FAILURE;
-    }
-    for (auto&& [name, snapshot] : std::as_const(baseline)) {
-        const auto iterator{originals.find(name)};
-        if (not CheckCondition(iterator != originals.end() and iterator->second.pointer == snapshot.pointer and iterator->second.fingerprint == snapshot.fingerprint,
-                               fmt::format("disabled install changed the original table of '{}'", name))) {
+    {
+        const auto piPlus{FindDecayParticle("pi+")};
+        if (not CheckCondition(piPlus != nullptr, "pi+ is not defined")) {
             return EXIT_FAILURE;
         }
-    }
-    if (not CheckCondition(originals.contains("Bc+") and originals.contains("Bc-"),
-                           "HadronDecayPhysics did not build Bc+/- originals before recording them") or
-        not CheckCondition(originals.at("Bc+").entries == 1 and originals.at("Bc-").entries == 1,
-                           fmt::format("Bc originals have {} and {} channels, expected one G4 default channel each",
-                                       originals.at("Bc+").entries, originals.at("Bc-").entries))) {
-        return EXIT_FAILURE;
-    }
-    for (auto&& name : std::as_const(targeted)) {
-        if (not CheckCondition(originals.contains(name), fmt::format("no original table was recorded for targeted state '{}'", name))) {
+        const auto previousTable{piPlus->GetDecayTable()};
+        hadronDecay.ConstructParticle();
+        if (not CheckCondition(piPlus->GetDecayTable() != previousTable,
+                               "HadronDecayPhysics did not replace the pi+ decay table")) {
             return EXIT_FAILURE;
         }
-        if (not baseline.contains(name)) {
-            if (not CheckCondition(originals.at(name).entries == 1,
-                                   fmt::format("constructor-built original table for '{}' has {} channels, expected one G4 default channel", name, originals.at(name).entries))) {
-                return EXIT_FAILURE;
-            }
-        }
-    }
-
-    if (not CheckCondition(ui->ApplyCommand("/Mustard/Physics/HadronDecay/Enable true") == 0, "UI Idle Enable true failed")) {
-        return EXIT_FAILURE;
-    }
-    const auto installed{SnapshotDecayTables()};
-    if (not CheckCondition(ssize(installed) == expectedLiveTables,
-                           fmt::format("enabled install left {} live tables, expected {}", ssize(installed), expectedLiveTables))) {
-        return EXIT_FAILURE;
-    }
-    for (auto&& name : std::as_const(targeted)) {
-        if (not CheckCondition(installed.contains(name), fmt::format("enabled install did not produce a table for target '{}'", name))) {
+        const auto installedTable{piPlus->GetDecayTable()};
+        hadronDecay.ConstructParticle();
+        if (not CheckCondition(piPlus->GetDecayTable() == installedTable,
+                               "HadronDecayPhysics reinstalled the decay tables on a repeated ConstructParticle")) {
             return EXIT_FAILURE;
         }
-        if (not CheckCondition(installed.at(name).pointer != originals.at(name).pointer,
-                               fmt::format("targeted table '{}' was not replaced", name))) {
-            return EXIT_FAILURE;
-        }
-    }
-    for (auto&& [name, snapshot] : std::as_const(baseline)) {
-        if (not targeted.contains(name)) {
-            if (not CheckCondition(installed.contains(name) and installed.at(name).pointer == snapshot.pointer and installed.at(name).fingerprint == snapshot.fingerprint,
-                                   fmt::format("untouched G4-default table '{}' changed", name))) {
-                return EXIT_FAILURE;
-            }
-        }
-    }
-    if (not CheckCondition(installed.at("Bc+").pointer != originals.at("Bc+").pointer and installed.at("Bc-").pointer != originals.at("Bc-").pointer,
-                           "Bc tables were not replaced by HadronDecayPhysics") or
-        not CheckCondition(installed.at("Bc+").entries != originals.at("Bc+").entries and installed.at("Bc-").entries != originals.at("Bc-").entries,
-                           "Bc tables kept the single-channel G4 default content after install")) {
-        return EXIT_FAILURE;
     }
     if (not CheckHeaderTables(PDGHadronDecayData::StateTable(), PDGHadronDecayData::ChannelTable(), true) or
         not CheckHeaderTables(FixedG4HadronDecayData::StateTable(), FixedG4HadronDecayData::ChannelTable(), false)) {
         return EXIT_FAILURE;
     }
-    if (not CountDecayIntegrity(static_cast<int>(expectedLiveTables))) {
-        return EXIT_FAILURE;
-    }
+
     if (not CheckBreitWignerDistribution(testName) or
         not CheckSyntheticPhaseSpaceDecays(testName) or
         not CheckInstalledPhaseSpaceDecays(testName)) {
-        return EXIT_FAILURE;
-    }
-
-    // Disable/restore and enable/reinstall cycles.
-    for (int cycle{}; cycle < 2; ++cycle) {
-        hadronDecay.Enable(false);
-        const auto restored{SnapshotDecayTables()};
-        if (not CheckDecayTableSnapshot(restored, originals, true, fmt::format("restore cycle {}", cycle))) {
-            return EXIT_FAILURE;
-        }
-        hadronDecay.Enable(true);
-        const auto reinstalled{SnapshotDecayTables()};
-        if (not CheckDecayTableSnapshot(reinstalled, installed, false, fmt::format("re-enable cycle {}", cycle))) {
-            return EXIT_FAILURE;
-        }
-    }
-
-    if (not CheckCondition(ui->ApplyCommand("/Mustard/Physics/HadronDecay/Status") == 0, "UI Status failed") or
-        not CheckCondition(ui->ApplyCommand("/Mustard/Physics/HadronDecay/Version") == 0, "UI Version failed") or
-        not CheckCondition(ui->ApplyCommand("/Mustard/Physics/HadronDecay/Dump") == 0, "UI Dump failed") or
-        not CheckCondition(ui->ApplyCommand("/Mustard/Physics/HadronDecay/Enable false") == 0, "UI Enable false failed")) {
-        return EXIT_FAILURE;
-    }
-    if (not CheckDecayTableSnapshot(SnapshotDecayTables(), originals, true, "UI disable restore")) {
-        return EXIT_FAILURE;
-    }
-    if (not CheckCondition(ui->ApplyCommand("/Mustard/Physics/HadronDecay/Enable") == 0, "UI Enable (default) failed")) {
-        return EXIT_FAILURE;
-    }
-    if (not CheckDecayTableSnapshot(SnapshotDecayTables(), installed, false, "UI default enable reinstall")) {
-        return EXIT_FAILURE;
-    }
-    if (not CheckCondition(ui->ApplyCommand("/Mustard/Physics/PDGHadronDecay/LightStatus") != 0,
-                           "retired PDGHadronDecay command was accepted") or
-        not CheckCondition(ui->ApplyCommand("/Mustard/Physics/HadronDecay/LightStatus") != 0,
-                           "retired WIP Light/Heavy command was accepted")) {
         return EXIT_FAILURE;
     }
 
@@ -2021,153 +1774,43 @@ auto TestHadronDecay::Main(int argc, char* argv[]) const -> int {
         return EXIT_FAILURE;
     }
 
-    // Missing-daughter stage: remove a daughter unique to one target parent and
-    // verify that an isolated HadronDecayPhysics skips that parent (and the removed
-    // daughter itself when it is a target state), keeps the skipped tables,
-    // warns, and restores the other tables.
-    const auto candidate{FindMissingDaughterCandidate()};
-    if (not CheckCondition(candidate.has_value(), "Could not find a header daughter unique to one target parent")) {
-        return EXIT_FAILURE;
-    }
-    const auto parentName{candidate->parent};
-    const auto daughterName{candidate->daughter};
-    const auto daughterIsTargeted{targeted.contains(daughterName)};
-    const auto skippedTargets{daughterIsTargeted ? 2 : 1};
-    Mustard::MasterPrintLn("{}: missing-daughter test removes '{}'{}, expects whole-parent skip of '{}' and {} skipped target state(s).",
-                           testName, daughterName, daughterIsTargeted ? " (itself a target state)" : "", parentName, skippedTargets);
-    const auto stateManager{G4StateManager::GetStateManager()};
-    if (not CheckCondition(stateManager != nullptr and stateManager->GetCurrentState() == G4State_PreInit,
-                           "missing-daughter test requires the Geant4 PreInit state")) {
-        return EXIT_FAILURE;
-    }
-    const auto beforeIsolated{SnapshotDecayTables()};
-    if (not CheckDecayTableSnapshot(beforeIsolated, installed, true, "before missing-daughter install")) {
-        return EXIT_FAILURE;
-    }
+    // Fail-closed stage: after removing a required state, a fresh installer
+    // must report a fatal exception and leave all live tables untouched.
     const auto particleTable{G4ParticleTable::GetParticleTable()};
-    const auto entriesBefore{particleTable->entries()};
-    const auto daughterParticle{FindDecayParticle(daughterName)};
-    if (not CheckCondition(daughterParticle != nullptr, fmt::format("Missing-daughter candidate '{}' is not defined in the particle table", daughterName))) {
+    const auto victim{FindDecayParticle("J/psi")};
+    const auto kept{FindDecayParticle("pi+")};
+    if (not CheckCondition(particleTable != nullptr and victim != nullptr and kept != nullptr and kept->GetDecayTable() != nullptr,
+                           "Fail-closed test could not find its particles")) {
         return EXIT_FAILURE;
     }
-    const auto daughterHadDecayTable{daughterParticle->GetDecayTable() != nullptr};
-    const auto removedDecayTableCount{daughterHadDecayTable ? 1 : 0};
-    const auto expectedAfterTables{ssize(beforeIsolated) - removedDecayTableCount};
-    Mustard::MasterPrintLn("{}: missing-daughter test removes '{}' from the particle table (own decay table {}; expected live tables after the isolated install {}).",
-                           testName, daughterName, daughterHadDecayTable ? "present" : "absent", expectedAfterTables);
-    const auto removed{particleTable->Remove(daughterParticle)};
-    if (not CheckCondition(removed == daughterParticle and FindDecayParticle(daughterName) == nullptr and particleTable->entries() == entriesBefore - 1,
-                           fmt::format("G4ParticleTable::Remove could not remove '{}'", daughterName))) {
+    const auto keptTable{kept->GetDecayTable()};
+    if (not CheckCondition(particleTable->Remove(victim) == victim and FindDecayParticle("J/psi") == nullptr,
+                           "Could not remove J/psi from the particle table")) {
         return EXIT_FAILURE;
     }
-
-    const auto handlerBefore{stateManager->GetExceptionHandler()};
-    HadronDecayPhysics isolatedPhysics{0};
-    std::vector<WarningRecorder::Entry> warningEntries{};
+    std::vector<WarningRecorder::Entry> failureEntries{};
     {
         ScopedExceptionRecorder recorder{};
-        isolatedPhysics.Install();
-        warningEntries = recorder.Entries();
+        HadronDecayInstaller{};
+        failureEntries = recorder.Entries();
     }
-    if (not CheckCondition(stateManager->GetExceptionHandler() == handlerBefore,
-                           "Missing-daughter install did not restore the Geant4 exception handler")) {
-        return EXIT_FAILURE;
-    }
-    const auto afterIsolated{SnapshotDecayTables()};
-    isolatedPhysics.Status();
-
-    int warningCount{};
-    bool skippedStateWarning{};
-    bool nonWarning{};
-    for (auto&& entry : std::as_const(warningEntries)) {
-        if (entry.severity == JustWarning) {
-            ++warningCount;
-            if (entry.description.find(fmt::format("Skipped {} expected state(s)", skippedTargets)) != std::string::npos) {
-                skippedStateWarning = true;
-            }
-        } else {
-            nonWarning = true;
+    bool fatalReported{};
+    for (auto&& entry : std::as_const(failureEntries)) {
+        if (entry.severity == FatalException and entry.code.starts_with("Mustard.HadronDecayInstaller.")) {
+            fatalReported = true;
         }
     }
-    if (not CheckCondition(not nonWarning, "isolated HadronDecayPhysics emitted a non-warning exception") or
-        not CheckCondition(warningCount == 1 and skippedStateWarning,
-                           fmt::format("isolated HadronDecayPhysics emitted {} warning(s), expected one skipped-state warning", warningCount)) or
-        not CheckCondition(isolatedPhysics.Installed(), "isolated HadronDecayPhysics did not install its tables")) {
+    if (not CheckCondition(fatalReported, "A missing hadron state did not raise a HadronDecayInstaller fatal exception")) {
         return EXIT_FAILURE;
     }
-    if (not CheckCondition(ssize(afterIsolated) == expectedAfterTables,
-                           fmt::format("missing-daughter install left {} live tables, expected {}", ssize(afterIsolated), expectedAfterTables)) or
-        (daughterHadDecayTable and not CheckCondition(not afterIsolated.contains(daughterName),
-                                                      fmt::format("removed particle '{}' still has a live decay table", daughterName))) or
-        not CheckCondition(afterIsolated.contains(parentName) and afterIsolated.at(parentName).pointer == beforeIsolated.at(parentName).pointer and
-                               afterIsolated.at(parentName).fingerprint == beforeIsolated.at(parentName).fingerprint,
-                           fmt::format("missing-daughter install changed the skipped parent '{}'", parentName))) {
+    if (not CheckCondition(kept->GetDecayTable() == keptTable,
+                           "Failed installer construction changed the pi+ decay table")) {
         return EXIT_FAILURE;
     }
-    int replacedTargets{};
-    for (auto&& name : std::as_const(targeted)) {
-        if (name == parentName) {
-            continue;
-        }
-        if (daughterIsTargeted and name == daughterName) {
-            continue;
-        }
-        if (not CheckCondition(afterIsolated.contains(name), fmt::format("missing-daughter install dropped target '{}'", name)) or
-            not CheckCondition(afterIsolated.at(name).pointer != beforeIsolated.at(name).pointer,
-                               fmt::format("missing-daughter install did not replace other target '{}'", name)) or
-            not CheckCondition(afterIsolated.at(name).fingerprint == beforeIsolated.at(name).fingerprint,
-                               fmt::format("missing-daughter install changed the rebuilt table of '{}'", name))) {
-            return EXIT_FAILURE;
-        }
-        ++replacedTargets;
-    }
-    int isolatedUntouched{};
-    for (auto&& [name, snapshot] : std::as_const(beforeIsolated)) {
-        if (not targeted.contains(name)) {
-            if (daughterHadDecayTable and name == daughterName) {
-                continue;
-            }
-            if (not CheckCondition(afterIsolated.contains(name) and afterIsolated.at(name).pointer == snapshot.pointer and afterIsolated.at(name).fingerprint == snapshot.fingerprint,
-                                   fmt::format("missing-daughter install changed untouched table '{}'", name))) {
-                return EXIT_FAILURE;
-            }
-            ++isolatedUntouched;
-        }
-    }
-    const auto expectedReplacedTargets{ssize(targeted) - skippedTargets};
-    const auto expectedIsolatedUntouched{untouchedBaseline - (daughterHadDecayTable and not daughterIsTargeted ? 1 : 0)};
-    if (not CheckCondition(replacedTargets == expectedReplacedTargets and isolatedUntouched == expectedIsolatedUntouched,
-                           fmt::format("missing-daughter install replaced {} targets and left {} untouched tables, expected {} and {}",
-                                       replacedTargets, isolatedUntouched, expectedReplacedTargets, expectedIsolatedUntouched))) {
+    if (not CheckCondition(particleTable->Insert(victim) == victim, "Could not restore J/psi to the particle table")) {
         return EXIT_FAILURE;
     }
-
-    isolatedPhysics.Enable(false);
-    if (not CheckCondition(not isolatedPhysics.Installed(), "isolated HadronDecayPhysics did not restore its originals")) {
-        return EXIT_FAILURE;
-    }
-    const auto restoredWithoutDaughter{SnapshotDecayTables()};
-    if (not CheckCondition(ssize(restoredWithoutDaughter) == expectedAfterTables,
-                           fmt::format("isolated disable left {} live tables, expected {}", ssize(restoredWithoutDaughter), expectedAfterTables))) {
-        return EXIT_FAILURE;
-    }
-    const auto reinserted{particleTable->Insert(daughterParticle)};
-    if (not CheckCondition(reinserted == daughterParticle and FindDecayParticle(daughterName) == daughterParticle and particleTable->entries() == entriesBefore,
-                           fmt::format("G4ParticleTable::Insert could not restore '{}'", daughterName))) {
-        return EXIT_FAILURE;
-    }
-    if (not CheckDecayTableSnapshot(SnapshotDecayTables(), beforeIsolated, true, "after missing-daughter restore")) {
-        return EXIT_FAILURE;
-    }
-
-    Mustard::MasterPrintLn("{}: baseline tables {}; captured originals {} ({} created by the Bc-first build; Bc+ and Bc- originals have {} and {} channels); "
-                           "generated states {}; fixed G4-default states {}; untouched G4-default tables {}.",
-                           testName, ssize(baseline), ssize(originals), missingTargeted,
-                           originals.at("Bc+").entries, originals.at("Bc-").entries,
-                           PDGHadronDecayData::StateCount(), FixedG4HadronDecayData::StateCount(), untouchedBaseline);
-    Mustard::MasterPrintLn("{}: {} tables verified; PreInit-disable/Idle-enable lifecycle, four UI commands, Bc-first build, "
-                           "missing-daughter whole-parent skip, 12 spin hadrons and polarization checks passed.",
-                           testName, fPhysicsList);
+    Mustard::MasterPrintLn("{}: hadron decay installer, physics adapter, fail-closed path and spin physics verified.", testName);
     return EXIT_SUCCESS;
 }
 

@@ -131,11 +131,11 @@ echo "  -> ./MustardTest TestFile"
 echo "  -> parexec ./MustardTest TestFile"
 parexec ./MustardTest TestFile
 
-echo "Running TestHadronDecay/TestHadronDecayQGSP..."
+echo "Running TestHadronDecay/TestTauDecay..."
 echo "  -> ./MustardTest TestHadronDecay"
 ./MustardTest TestHadronDecay
-echo "  -> ./MustardTest TestHadronDecayQGSP"
-./MustardTest TestHadronDecayQGSP
+echo "  -> ./MustardTest TestTauDecay"
+./MustardTest TestTauDecay
 
 echo "Running TestLinePointPOCA/TestLineLinePOCA/TestHelixAxisPOCA/TestHelixPointPOCA/TestHelixLinePOCA..."
 echo "  -> ./MustardTest TestLinePointPOCA"
@@ -149,7 +149,9 @@ echo "  -> ./MustardTest TestHelixPointPOCA"
 echo "  -> ./MustardTest TestHelixLinePOCA"
 ./MustardTest TestHelixLinePOCA
 
-echo "Running TestMCMCGenerator..."
+echo "Running TestMarkovChainStatistic/TestMCMCGenerator..."
+echo "  -> ./MustardTest TestMarkovChainStatistic"
+./MustardTest TestMarkovChainStatistic
 echo "  -> parexec ./MustardTest TestMCMCGenerator"
 parexec ./MustardTest TestMCMCGenerator
 
@@ -170,10 +172,6 @@ echo "  -> ./MustardTest TestMT1993732"
 ./MustardTest TestMT1993732
 echo "  -> ./MustardTest TestMT1993764"
 ./MustardTest TestMT1993764
-
-echo "Running TestMarkovChainStatistic..."
-echo "  -> ./MustardTest TestMarkovChainStatistic"
-./MustardTest TestMarkovChainStatistic
 
 echo "Running TestMultiRDFEntryReader/TestMultiRDFEntryProcessor/TestMultiRDFEntryProcessor..."
 echo "  -> ./MustardTest TestMultiRDFEntryReader"
@@ -211,6 +209,16 @@ echo "  -> ./MustardTest TestGaussian"
 echo "  -> ./MustardTest TestUniform"
 ./MustardTest TestUniform
 
+echo "Running TestShmArray/TestShmArray..."
+echo "  -> ./MustardTest TestShmArray"
+./MustardTest TestShmArray
+echo "  -> parexec ./MustardTest TestShmArray"
+parexec ./MustardTest TestShmArray
+
+echo "Running TestSignalHandler..."
+echo "  -> ./MustardTest TestSignalHandler"
+./MustardTest TestSignalHandler
+
 echo "Running TestSingleRDFEntryReader/TestSingleRDFEntryProcessor/TestSingleRDFEntryProcessor..."
 echo "  -> ./MustardTest TestSingleRDFEntryReader"
 ./MustardTest TestSingleRDFEntryReader
@@ -226,16 +234,6 @@ echo "  -> ./MustardTest TestSingleRDFEventProcessor"
 ./MustardTest TestSingleRDFEventProcessor
 echo "  -> parexec ./MustardTest TestSingleRDFEventProcessor"
 parexec ./MustardTest TestSingleRDFEventProcessor
-
-echo "Running TestShmArray/TestShmArray..."
-echo "  -> ./MustardTest TestShmArray"
-./MustardTest TestShmArray
-echo "  -> parexec ./MustardTest TestShmArray"
-parexec ./MustardTest TestShmArray
-
-echo "Running TestSignalHandler..."
-echo "  -> ./MustardTest TestSignalHandler"
-./MustardTest TestSignalHandler
 
 echo "Running TestSingleton/TestSingleton..."
 echo "  -> ./MustardTest TestSingleton"
@@ -276,10 +274,6 @@ echo "  -> ./MustardTest TestStatisticalTSquaredTest"
 ./MustardTest TestStatisticalTSquaredTest
 echo "  -> ./MustardTest TestStatisticalChiSquaredTest"
 ./MustardTest TestStatisticalChiSquaredTest
-
-echo "Running TestTauDecay..."
-echo "  -> ./MustardTest TestTauDecay"
-./MustardTest TestTauDecay
 
 echo "Running TestUnifiedRandomEngine/TestUnifiedRandomEngine..."
 echo "  -> ./MustardTest TestUnifiedRandomEngine"
