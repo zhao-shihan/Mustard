@@ -34,7 +34,7 @@ namespace Mustard::Geant4X::inline Physics {
 /// @brief Builds, validates, installs and restores the generated and fixed G4-default hadron decay tables.
 ///
 /// The installer is not a Geant4 physics constructor or process. It reads
-/// `PDGHadronDecayData` and `FixedG4HadronDecayTableData`, builds Geant4 decay
+/// `PDGHadronDecayData` and `FixedG4HadronDecayData`, builds Geant4 decay
 /// tables in the validated channel order, and swaps them into the live particle
 /// definitions with `G4ParticleDefinition::SetDecayTable`.
 ///

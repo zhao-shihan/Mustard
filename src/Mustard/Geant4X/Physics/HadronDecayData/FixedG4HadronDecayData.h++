@@ -42,7 +42,7 @@ namespace Mustard::Geant4X::inline Physics::inline HadronDecayData {
 /// tables, so a Geant4 version or physics-list change cannot silently alter
 /// them.  Physics-list coverage is validated after installation against the
 /// G4-default tables.
-class FixedG4HadronDecayTableData {
+class FixedG4HadronDecayData {
 public:
     /// @brief Returns all fixed-table channels, grouped by state in final order.
     static constexpr auto ChannelTable() -> auto { return std::span{fgChannelData, fgChannelCount}; }
@@ -378,7 +378,7 @@ private:
     // clang-format on
 };
 
-static_assert(ssize(FixedG4HadronDecayTableData::ChannelTable()) == FixedG4HadronDecayTableData::ChannelCount());
-static_assert(ssize(FixedG4HadronDecayTableData::StateTable()) == FixedG4HadronDecayTableData::StateCount());
+static_assert(ssize(FixedG4HadronDecayData::ChannelTable()) == FixedG4HadronDecayData::ChannelCount());
+static_assert(ssize(FixedG4HadronDecayData::StateTable()) == FixedG4HadronDecayData::StateCount());
 
 } // namespace Mustard::Geant4X::inline Physics::inline HadronDecayData
