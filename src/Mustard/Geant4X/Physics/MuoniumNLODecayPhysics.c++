@@ -31,7 +31,7 @@
 namespace Mustard::Geant4X::inline Physics {
 
 MuoniumNLODecayPhysics::MuoniumNLODecayPhysics(int verbose) :
-    DecayPhysicsBase{"MuoniumNLODecayPhysics"},
+    DecayPhysicsWithDominantChannelBase{"MuoniumNLODecayPhysics"},
     fRadiativeDecayBR{0.014},
     fMessengerRegister{this} {
     verboseLevel = verbose;

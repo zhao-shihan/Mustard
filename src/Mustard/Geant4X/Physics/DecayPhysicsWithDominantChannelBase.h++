@@ -28,7 +28,7 @@ class G4String;
 
 namespace Mustard::Geant4X::inline Physics {
 
-class DecayPhysicsBase : public G4VPhysicsConstructor {
+class DecayPhysicsWithDominantChannelBase : public G4VPhysicsConstructor {
 public:
     using G4VPhysicsConstructor::G4VPhysicsConstructor;
 

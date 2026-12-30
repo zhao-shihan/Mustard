@@ -18,7 +18,7 @@
 
 #pragma once
 
-#include "Mustard/Geant4X/Physics/DecayPhysicsBase.h++"
+#include "Mustard/Geant4X/Physics/DecayPhysicsWithDominantChannelBase.h++"
 #include "Mustard/Geant4X/Physics/MuonNLODecayPhysicsMessenger.h++"
 
 #include "gsl/gsl"
@@ -28,7 +28,7 @@ class G4String;
 
 namespace Mustard::Geant4X::inline Physics {
 
-class MuonNLODecayPhysics : public DecayPhysicsBase {
+class MuonNLODecayPhysics : public DecayPhysicsWithDominantChannelBase {
 public:
     MuonNLODecayPhysics(int verbose);
 

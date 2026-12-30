@@ -17,7 +17,7 @@
 // Mustard. If not, see <https://www.gnu.org/licenses/>.
 
 #include "Mustard/Geant4X/Management/Exception.h++"
-#include "Mustard/Geant4X/Physics/DecayPhysicsBase.h++"
+#include "Mustard/Geant4X/Physics/DecayPhysicsWithDominantChannelBase.h++"
 #include "Mustard/IO/PrettyLog.h++"
 
 #include "G4DecayTable.hh"
@@ -28,7 +28,7 @@
 
 namespace Mustard::Geant4X::inline Physics {
 
-auto DecayPhysicsBase::UpdateDecayBRFor(const G4ParticleDefinition* particle) -> void {
+auto DecayPhysicsWithDominantChannelBase::UpdateDecayBRFor(const G4ParticleDefinition* particle) -> void {
     const auto decay{particle->GetDecayTable()};
     // set rare decay mode first
     AssignMinorDecayBR(decay);
@@ -40,7 +40,7 @@ auto DecayPhysicsBase::UpdateDecayBRFor(const G4ParticleDefinition* particle) ->
     if (mainDecayBR < -std::numeric_limits<double>::epsilon()) [[unlikely]] {
         decay->DumpInfo();
         Exception<JustWarning>(
-            "Mustard.DecayPhysicsBase.BranchingRatioSumExceedsOne",
+            "Mustard.DecayPhysicsWithDominantChannelBase.BranchingRatioSumExceedsOne",
             "Impossible to normalize decay branching ratio (sum of minor channel BR > 1), resetting all BRs.");
         ResetDecayBR();
         return;
@@ -48,7 +48,7 @@ auto DecayPhysicsBase::UpdateDecayBRFor(const G4ParticleDefinition* particle) ->
     decay->GetDecayChannel(0)->SetBR(std::max(0., mainDecayBR));
 }
 
-auto DecayPhysicsBase::ResetDecayBRFor(const G4ParticleDefinition* particle) -> void {
+auto DecayPhysicsWithDominantChannelBase::ResetDecayBRFor(const G4ParticleDefinition* particle) -> void {
     const auto decay{particle->GetDecayTable()};
     // reset rare decay mode first
     ResetMinorDecayBR();
@@ -61,7 +61,7 @@ auto DecayPhysicsBase::ResetDecayBRFor(const G4ParticleDefinition* particle) -> 
     if (mainDecayBR < -std::numeric_limits<double>::epsilon()) [[unlikely]] {
         decay->DumpInfo();
         Exception<FatalException>(
-            "Mustard.DecayPhysicsBase.BranchingRatioSumExceedsOne",
+            "Mustard.DecayPhysicsWithDominantChannelBase.BranchingRatioSumExceedsOne",
             "Impossible to normalize decay branching ratio (sum of minor channel BR > 1).");
     }
     decay->GetDecayChannel(0)->SetBR(std::max(0., mainDecayBR));
