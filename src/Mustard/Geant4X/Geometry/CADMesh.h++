@@ -1358,7 +1358,6 @@ TessellatedMesh::GetTessellatedSolid(std::shared_ptr<Mesh> mesh) {
             "Mustard.CADMesh.EmptyMesh",
             "The file may be empty.",
             std::source_location::current());
-        return nullptr;
     }
     return volume_solid;
 }

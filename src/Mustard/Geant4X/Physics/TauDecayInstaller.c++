@@ -52,13 +52,7 @@ TauDecayInstaller::TauDecayInstaller(int verbose) {
     const auto tauMinus{G4TauMinus::Definition()};
     const auto tauPlus{G4TauPlus::Definition()};
     auto tauMinusTable{BuildDecayTable(*tauMinus, false, verbose)};
-    if (tauMinusTable == nullptr) {
-        return;
-    }
     auto tauPlusTable{BuildDecayTable(*tauPlus, true, verbose)};
-    if (tauPlusTable == nullptr) {
-        return;
-    }
     delete tauMinus->GetDecayTable();
     tauMinus->SetDecayTable(tauMinusTable.release());
     delete tauPlus->GetDecayTable();
@@ -92,7 +86,6 @@ auto TauDecayInstaller::BuildDecayTable(const G4ParticleDefinition& tau, bool ta
                     fmt::format(
                         "Daughter '{}' of state '{}' is not defined in the particle table.",
                         name, parentName));
-                return nullptr;
             }
             if (not tauPlus) {
                 daughterNames[i] = name;
@@ -103,7 +96,6 @@ auto TauDecayInstaller::BuildDecayTable(const G4ParticleDefinition& tau, bool ta
                 Exception<FatalException>(
                     "Mustard.TauDecayInstaller.AntiparticleNotFound",
                     fmt::format("The antiparticle of '{}' is not defined in the particle table.", name));
-                return nullptr;
             }
             daughterNames[i] = antiparticle->GetParticleName();
         }
@@ -123,7 +115,6 @@ auto TauDecayInstaller::BuildDecayTable(const G4ParticleDefinition& tau, bool ta
             Exception<FatalException>(
                 "Mustard.TauDecayInstaller.UnknownChannelClass",
                 fmt::format("Channel of {} has an unknown channel class.", parentName));
-            return nullptr;
         }
         Ensures(decayChannel != nullptr);
         Ensures(decayChannel->GetParent() == &tau);
@@ -134,7 +125,6 @@ auto TauDecayInstaller::BuildDecayTable(const G4ParticleDefinition& tau, bool ta
                     fmt::format(
                         "Daughter '{}' of state '{}' is not defined in the particle table.",
                         decayChannel->GetDaughterName(j), parentName));
-                return nullptr;
             }
         }
         table->Insert(decayChannel.release());

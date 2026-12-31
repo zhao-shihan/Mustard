@@ -59,7 +59,7 @@ HadronDecayInstaller::HadronDecayInstaller(int verbose) {
         std::unique_ptr<G4DecayTable> table;
     };
     std::vector<PendingTable> pending;
-    const auto buildStates{[&](auto&& states, const auto& channels) -> bool {
+    const auto buildStates{[&](auto&& states, const auto& channels) {
         const std::span<const ChannelData> channelSpan{channels};
         for (auto&& state : std::as_const(states)) {
             Expects(state.firstChannel >= 0);
@@ -70,22 +70,15 @@ HadronDecayInstaller::HadronDecayInstaller(int verbose) {
                 Exception<FatalException>(
                     "Mustard.HadronDecayInstaller.StateNotFound",
                     fmt::format("State '{}' is not defined in the particle table.", state.parentName));
-                return false;
             }
             const auto stateChannels{channelSpan.subspan(state.firstChannel, state.channelCount)};
             const auto daughterLimit{state.shortLived ? HadronDecayDataCommon::ShortLivedDecayMaxDaughters() : HadronDecayDataCommon::PhaseSpaceMaxDaughters()};
             auto table{BuildDecayTable(*particle, stateChannels, daughterLimit, verbose)};
-            if (table == nullptr) {
-                return false;
-            }
             pending.push_back({particle, std::move(table)});
         }
-        return true;
     }};
-    if (not buildStates(PDGHadronDecayData::StateTable(), PDGHadronDecayData::ChannelTable()) or
-        not buildStates(FixedG4HadronDecayData::StateTable(), FixedG4HadronDecayData::ChannelTable())) {
-        return;
-    }
+    buildStates(PDGHadronDecayData::StateTable(), PDGHadronDecayData::ChannelTable());
+    buildStates(FixedG4HadronDecayData::StateTable(), FixedG4HadronDecayData::ChannelTable());
     for (auto&& entry : pending) {
         delete entry.particle->GetDecayTable();
         entry.particle->SetDecayTable(entry.table.release());
@@ -122,7 +115,6 @@ auto HadronDecayInstaller::BuildDecayTable(const G4ParticleDefinition& parent, s
                     fmt::format(
                         "Daughter '{}' of state '{}' is not defined in the particle table.",
                         daughterNames[j], parentName));
-                return nullptr;
             }
         }
         const auto temporaryBR{1.0 - static_cast<double>(i) / ssize(channels)};
@@ -151,7 +143,6 @@ auto HadronDecayInstaller::BuildDecayTable(const G4ParticleDefinition& parent, s
             Exception<FatalException>(
                 "Mustard.HadronDecayInstaller.UnknownChannelClass",
                 fmt::format("State '{}' has an unknown channel class.", parentName));
-            return nullptr;
         }
         Ensures(channel != nullptr);
         channel->SetVerboseLevel(verbose);

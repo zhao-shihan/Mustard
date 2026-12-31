@@ -17,6 +17,7 @@ This guide focuses on aspects that `.clang-format` doesn't or cannot handle, inc
     - [Indentation](#indentation)
     - [Empty Lines](#empty-lines)
     - [Spaces](#spaces)
+    - [Preprocessor Directives](#preprocessor-directives)
     - [Initializations](#initializations)
     - [Concept](#concept)
   - [Naming Conventions](#naming-conventions)
@@ -27,6 +28,7 @@ This guide focuses on aspects that `.clang-format` doesn't or cannot handle, inc
     - [Namespaces](#namespaces)
   - [Namespace Conventions](#namespace-conventions)
     - [Declaration](#declaration)
+    - [Qualification](#qualification)
     - [Using Directives](#using-directives)
     - [Anonymous Namespaces](#anonymous-namespaces)
   - [Class Structure](#class-structure)
@@ -1237,7 +1239,8 @@ private:
 - **Use `Mustard::Throw<exception_type>()` for exceptions, do not use plain `throw` directly**
 - Usually use standard library exceptions: `std::runtime_error`, `std::invalid_argument`, etc.
 - Use `[[likely]]` and `[[unlikely]]` only for branches whose relative likelihood is known and strongly asymmetric
-- Omit `[[unlikely]]` only when the branch unconditionally ends in a `throw` expression or a call explicitly declared `[[noreturn]]`, such as `Mustard::Throw`. Runtime abort behavior alone does not remove the need for the hint: `Geant4X::Exception`/`MasterException` and `G4Exception` are not declared `[[noreturn]]`, even for fatal severities, so branches that enter them generally still need `[[unlikely]]`
+- Omit `[[unlikely]]` when the branch unconditionally ends in a `throw` expression or a call explicitly declared `[[noreturn]]`, such as `Mustard::Throw` or the fatal-severity overloads of `Geant4X::Exception` and `Geant4X::MasterException`. The runtime-severity `Geant4X::Exception`/`MasterException` overloads and `G4Exception` are not declared `[[noreturn]]`, even for fatal severities, so branches that enter them generally still need `[[unlikely]]`
+- The fatal-severity overloads of `Geant4X::Exception` and `Geant4X::MasterException` (`FatalException` and `FatalErrorInArgument`) are `[[noreturn]]`: they report through `G4Exception` with its abort path suppressed and then call `std::_Exit(EXIT_FAILURE)`, avoiding the configured SIGABRT stack-trace handler (the `MasterException` overloads report only on the master process and terminate every process). A fatal severity passed to a runtime-severity overload follows the same terminating path, but those overloads are not declared `[[noreturn]]` because non-fatal severities return. Do not write fallthrough returns, null checks, or other handling that assumes they can return
 
 ```cpp
 if (not opened) {
@@ -1306,7 +1309,7 @@ const auto alpha{1 / 137.035999084};
 
 ### Logging and Errors
 - Code that is a Geant4 extension (process, channel, physics list, geometry, ...) uses `Geant4X::Exception<G4ExceptionSeverity>` for its error paths; use `Exception<JustWarning>`/`MasterException<JustWarning>` for warnings that must go through `G4Exception`.
-- Use `MasterException<TYPE>` when the report/abort is intended to appear on all processes (master abort propagates to all processes); never hide a condition that every rank must handle.
+- Use `MasterException<TYPE>` when the report should be issued only by the master process; a fatal severity terminates every process. Never hide a condition that every rank must handle.
 - Every `Geant4X::Exception`/`MasterException` call passes a stable exception code as its first argument, or as its second argument when the severity is a runtime parameter. The recommended format is `<ApplicationOrLibrary>.<ClassOrModule>.<Description>` (for example `Mustard.HadronDecayMakeSpinPhysics.HadronNotDefined`): the application or library, the class or module that raises the error, then a short CamelCase description. Keep the code unchanged when the message wording changes, and reuse the same code for sites that report the same condition.
 - Use the template-severity form (`Exception<S>`, `MasterException<S>`) when the severity is fixed, and the runtime-severity overload only when the severity varies at runtime.
 - Non-Geant4 Mustard code uses ordinary `(Master)PrintInfo/Warning/Error` and `Throw`; do not force `G4Exception` into ordinary utility/test code.
@@ -1595,7 +1598,8 @@ public:
 - [ ] Use `Geant4X::Exception`/`MasterException<G4ExceptionSeverity>` for Geant4-extension error paths, and `(Master)PrintInfo/Warning/Error`/`Throw` outside Geant4 extensions
 - [ ] Pass a stable `<ApplicationOrLibrary>.<ClassOrModule>.<Description>` exception code to `Geant4X::Exception`/`MasterException` (first argument, or second when the severity is a runtime parameter)
 - [ ] Do not repeat the source or class name in `Geant4X::Exception`, `MasterException`, or `(Master)PrintWarning` messages; those helpers report the source location automatically
-- [ ] Mark branches entering `Geant4X::Exception`/`MasterException` or `G4Exception` as `[[unlikely]]` when applicable; none of them is `[[noreturn]]`, even for fatal severities
+- [ ] Mark branches entering the runtime-severity `Geant4X::Exception`/`MasterException` overloads or `G4Exception` as `[[unlikely]]` when applicable; they are not `[[noreturn]]`, even for fatal severities
+- [ ] Do not write fallthrough returns, null checks, or other guards after the fatal-severity overloads of `Geant4X::Exception` or `Geant4X::MasterException`; they are `[[noreturn]]` and call `std::_Exit(EXIT_FAILURE)`
 - [ ] Catch exceptions only where they are resolved locally; otherwise do not catch them (uncaught exceptions are acceptable)
 
 ### Best Practices

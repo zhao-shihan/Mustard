@@ -36,10 +36,8 @@
 #include "G4ParticleTable.hh"
 #include "G4PhaseSpaceDecayChannel.hh"
 #include "G4RunManager.hh"
-#include "G4StateManager.hh"
 #include "G4TauLeptonicDecayChannel.hh"
 #include "G4VDecayChannel.hh"
-#include "G4VExceptionHandler.hh"
 #include "G4VModularPhysicsList.hh"
 
 #include "fmt/format.h"
@@ -51,10 +49,8 @@
 #include <memory>
 #include <source_location>
 #include <span>
-#include <string>
 #include <string_view>
 #include <utility>
-#include <vector>
 
 namespace Mustard::Testing {
 
@@ -77,71 +73,6 @@ auto CheckCondition(bool condition, std::string_view message, const std::source_
         PrintError(fmt::format("Check failed: {}{}", message, message.ends_with('.') ? "" : "."), location);
     }
     return condition;
-}
-
-class WarningRecorder : public G4VExceptionHandler {
-public:
-    struct Entry {
-        std::string code;
-        G4ExceptionSeverity severity;
-        std::string description;
-    };
-
-    auto Notify(const char*, const char* exceptionCode, G4ExceptionSeverity severity, const char* description) -> bool override {
-        fEntries.push_back({exceptionCode != nullptr ? exceptionCode : "",
-                            severity,
-                            description != nullptr ? description : ""});
-        return false;
-    }
-    auto Entries() const -> const auto& { return fEntries; }
-
-private:
-    std::vector<Entry> fEntries;
-};
-
-/// @brief RAII guard that installs a WarningRecorder as the Geant4 exception
-///        handler and restores the previous handler on scope exit.
-class ScopedExceptionRecorder {
-public:
-    ScopedExceptionRecorder() :
-        fPrevious{G4StateManager::GetStateManager()->GetExceptionHandler()},
-        fRecorder{} {
-        G4StateManager::GetStateManager()->SetExceptionHandler(&fRecorder);
-    }
-    ~ScopedExceptionRecorder() {
-        G4StateManager::GetStateManager()->SetExceptionHandler(fPrevious);
-    }
-    ScopedExceptionRecorder(const ScopedExceptionRecorder&) = delete;
-    auto operator=(const ScopedExceptionRecorder&) -> ScopedExceptionRecorder& = delete;
-
-    auto Entries() const -> const auto& { return fRecorder.Entries(); }
-
-private:
-    G4VExceptionHandler* fPrevious;
-    WarningRecorder fRecorder;
-};
-
-template<typename AAction>
-auto RecordExceptions(AAction&& action) -> std::vector<WarningRecorder::Entry> {
-    ScopedExceptionRecorder recorder{};
-    action();
-    return recorder.Entries();
-}
-
-auto CheckSingleFatal(const std::vector<WarningRecorder::Entry>& entries, std::string_view expectedCode, std::string_view expectedText,
-                      const std::source_location& location = std::source_location::current()) -> bool {
-    if (not CheckCondition(ssize(entries) == 1, fmt::format("Expected exactly one G4 exception, got {}", ssize(entries)), location)) {
-        return false;
-    }
-    const auto& entry{entries.front()};
-    if (not CheckCondition(entry.severity == FatalException, "Expected a FatalException", location) or
-        not CheckCondition(entry.code == expectedCode,
-                           fmt::format("Expected exception code '{}', got '{}'", expectedCode, entry.code), location) or
-        not CheckCondition(std::string_view{entry.description}.find(expectedText) != std::string_view::npos,
-                           fmt::format("Expected exception message to mention '{}', got '{}'", expectedText, entry.description), location)) {
-        return false;
-    }
-    return true;
 }
 
 auto ConjugateParticleName(std::string_view particleName) -> std::string_view {
@@ -625,56 +556,6 @@ auto TestTauDecay::Main(int argc, char* argv[]) const -> int {
         return EXIT_FAILURE;
     }
 
-    // Fail-closed stages: each failed installer must report the exact fatal
-    // exception and leave both existing tau decay tables untouched.
-    const auto electronMinus{particleTable->FindParticle("e-")};
-    const auto electronPlus{particleTable->FindParticle("e+")};
-    if (not CheckCondition(electronMinus != nullptr and electronPlus != nullptr and
-                               tauMinus->GetDecayTable() != nullptr and tauPlus->GetDecayTable() != nullptr,
-                           "Tau fail-closed test could not find its particles")) {
-        return EXIT_FAILURE;
-    }
-    const auto tauMinusBeforeFailure{tauMinus->GetDecayTable()};
-    const auto tauPlusBeforeFailure{tauPlus->GetDecayTable()};
-    const auto checkTauTablesUnchanged{[&]() -> bool {
-        return CheckCondition(tauMinus->GetDecayTable() == tauMinusBeforeFailure and
-                                  tauPlus->GetDecayTable() == tauPlusBeforeFailure,
-                              "A failed tau installer changed existing tau decay tables");
-    }};
-
-    // Missing daughter in the tau- table.
-    if (not CheckCondition(particleTable->Remove(electronMinus) == electronMinus and
-                               particleTable->FindParticle("e-") == nullptr,
-                           "Could not remove e- from the particle table")) {
-        return EXIT_FAILURE;
-    }
-    if (not CheckSingleFatal(RecordExceptions([] { TauDecayInstaller{}; }),
-                             "Mustard.TauDecayInstaller.DaughterNotFound", "e-") or
-        not checkTauTablesUnchanged()) {
-        return EXIT_FAILURE;
-    }
-    if (not CheckCondition(particleTable->Insert(electronMinus) == electronMinus,
-                           "Could not restore e- to the particle table")) {
-        return EXIT_FAILURE;
-    }
-
-    // Missing antiparticle for the tau+ table.
-    if (not CheckCondition(particleTable->Remove(electronPlus) == electronPlus and
-                               particleTable->FindParticle("e+") == nullptr,
-                           "Could not remove e+ from the particle table")) {
-        return EXIT_FAILURE;
-    }
-    if (not CheckSingleFatal(RecordExceptions([] { TauDecayInstaller{}; }),
-                             "Mustard.TauDecayInstaller.AntiparticleNotFound", "The antiparticle of 'e-'") or
-        not checkTauTablesUnchanged()) {
-        return EXIT_FAILURE;
-    }
-    if (not CheckCondition(particleTable->Insert(electronPlus) == electronPlus,
-                           "Could not restore e+ to the particle table")) {
-        return EXIT_FAILURE;
-    }
-
-    Mustard::MasterPrintLn("{}: tau installer fail-closed paths and verbose propagation verified.", testName);
     Mustard::MasterPrintLn("{}: HadronTauDecayPhysics applied both hadron and tau decay tables.", testName);
     return EXIT_SUCCESS;
 }

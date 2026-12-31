@@ -127,7 +127,6 @@ auto DataReaderPrimaryGenerator::GeneratePrimaryVertex(G4Event* event) -> void {
             Exception<FatalException>(
                 "Mustard.DataReaderPrimaryGenerator.FailedToReadVertexData",
                 "Failed to read vertex data.");
-            return;
         }
         for (auto&& vertex : chunk) {
             const auto primaryVertex(new G4PrimaryVertex{

@@ -171,22 +171,6 @@ auto CheckCondition(bool condition, std::string_view message, const std::source_
     return condition;
 }
 
-auto CheckSingleFatal(const std::vector<WarningRecorder::Entry>& entries, std::string_view expectedCode, std::string_view expectedText,
-                      const std::source_location& location = std::source_location::current()) -> bool {
-    if (not CheckCondition(ssize(entries) == 1, fmt::format("Expected exactly one G4 exception, got {}", ssize(entries)), location)) {
-        return false;
-    }
-    const auto& entry{entries.front()};
-    if (not CheckCondition(entry.severity == FatalException, "Expected a FatalException", location) or
-        not CheckCondition(entry.code == expectedCode,
-                           fmt::format("Expected exception code '{}', got '{}'", expectedCode, entry.code), location) or
-        not CheckCondition(std::string_view{entry.description}.find(expectedText) != std::string_view::npos,
-                           fmt::format("Expected exception message to mention '{}', got '{}'", expectedText, entry.description), location)) {
-        return false;
-    }
-    return true;
-}
-
 auto ChannelClassName(ChannelClass channelClass) -> std::string_view {
     switch (channelClass) {
     case ChannelClass::PhaseSpace:
@@ -702,26 +686,6 @@ auto CheckSyntheticPhaseSpaceDecays(std::string_view testName) -> bool {
     }
     Mustard::MasterPrintLn("{}: dynamic daughter-mass sampling verified for 2- and 5-body channels.", testName);
 
-    const std::array<std::string_view, maxDaughters + 1> badNames{[] {
-        std::array<std::string_view, maxDaughters + 1> result{};
-        result.fill("pi0");
-        return result;
-    }()};
-    // This test installs a non-aborting G4 exception handler to verify the
-    // FatalException notification for invalid arguments.  It intentionally does
-    // not test the default fatal termination path.
-    const auto rejects{[&](int numberOfDaughters) -> bool {
-        ScopedExceptionRecorder recorder{};
-        [[maybe_unused]] PhaseSpaceDecayChannel bad{parentName, 1.0,
-                                                    std::span<const std::string_view>{badNames}.first(numberOfDaughters)};
-        return recorder.Entries().size() == 1 and recorder.Entries().front().severity == FatalException and
-               recorder.Entries().front().description.find("Expected between 2 and 12 daughters") != std::string::npos;
-    }};
-    if (not CheckCondition(rejects(1) and rejects(13),
-                           "Phase-space daughter-count validation did not raise fatal Geant4 exceptions for 1 and 13 daughters") or
-        not handlerRestored()) {
-        return false;
-    }
     // Nested recording must restore the outer recorder; an exception thrown by
     // the recorded action must restore the previous handler before propagating.
     int nestedInnerEntries{};
@@ -729,7 +693,10 @@ auto CheckSyntheticPhaseSpaceDecays(std::string_view testName) -> bool {
     const auto nestedOuterEntries{RecordExceptions([&] {
         const auto outerHandler{stateManager->GetExceptionHandler()};
         const auto innerEntries{RecordExceptions([&] {
-            [[maybe_unused]] PhaseSpaceDecayChannel bad{parentName, 1.0, {"pi0"}};
+            PhaseSpaceDecayChannel closed{
+                parentName, 1.0, {"pi0", "pi0"}
+            };
+            [[maybe_unused]] const std::unique_ptr<G4DecayProducts> products{closed.DecayIt(1.0)};
         })};
         nestedInnerEntries = static_cast<int>(innerEntries.size());
         nestedOuterRestored = stateManager->GetExceptionHandler() == outerHandler;
@@ -836,28 +803,6 @@ auto CheckSyntheticPhaseSpaceDecays(std::string_view testName) -> bool {
     }
     Mustard::MasterPrintLn("{}: closed channel warns and returns empty products.", testName);
 
-    const auto emptyParentEntries{RecordExceptions([&] {
-        [[maybe_unused]] PhaseSpaceDecayChannel bad{
-            "", 1.0, {"pi0", "pi0"}
-        };
-    })};
-    if (not CheckCondition(emptyParentEntries.size() == 1 and emptyParentEntries.front().severity == FatalException and
-                               emptyParentEntries.front().description.find("Parent name must not be empty") != std::string::npos,
-                           "Empty parent name did not raise the expected fatal exception")) {
-        return false;
-    }
-    const auto emptyDaughterEntries{RecordExceptions([&] {
-        [[maybe_unused]] PhaseSpaceDecayChannel bad{
-            parentName, 1.0, {"pi0", ""}
-        };
-    })};
-    if (not CheckCondition(emptyDaughterEntries.size() == 1 and emptyDaughterEntries.front().severity == FatalException and
-                               emptyDaughterEntries.front().description.find("empty daughter name at index 1") != std::string::npos,
-                           "Empty daughter name did not raise the expected fatal exception")) {
-        return false;
-    }
-    Mustard::MasterPrintLn("{}: empty parent and daughter names raise fatal exceptions.", testName);
-
     PhaseSpaceDecayChannel zeroRange{
         parentName, 1.0, {"delta+", "pi0"}
     };
@@ -882,20 +827,6 @@ auto CheckSyntheticPhaseSpaceDecays(std::string_view testName) -> bool {
         return false;
     }
     Mustard::MasterPrintLn("{}: zero range mass behaves as the Geant4 zero-width limit.", testName);
-
-    PhaseSpaceDecayChannel invalidRange{
-        parentName, 1.0, {"delta+", "pi0"}
-    };
-    invalidRange.SetRangeMass(std::numeric_limits<double>::infinity());
-    const auto invalidRangeEntries{RecordExceptions([&] {
-        [[maybe_unused]] const bool open{invalidRange.IsOKWithParentMass(1350.0)};
-    })};
-    if (not CheckCondition(invalidRangeEntries.size() == 1 and invalidRangeEntries.front().severity == FatalException and
-                               invalidRangeEntries.front().description.find("Invalid decay range mass") != std::string::npos,
-                           "Invalid decay range mass did not raise the expected fatal exception")) {
-        return false;
-    }
-    Mustard::MasterPrintLn("{}: invalid decay range mass raises a fatal exception.", testName);
 
     const auto checkBroadThresholdBoundary{[&](PhaseSpaceDecayChannel& channel, int expectedDaughters) -> bool {
         double sumMass{};
@@ -1815,70 +1746,7 @@ auto TestHadronDecay::Main(int argc, char* argv[]) const -> int {
         return EXIT_FAILURE;
     }
 
-    // Fail-closed stages: each failed installer must report the exact fatal
-    // exception and leave all existing decay tables untouched.
-    const auto particleTable{G4ParticleTable::GetParticleTable()};
-    const auto jPsi{FindDecayParticle("J/psi")};
-    const auto h1{FindDecayParticle("h1(1170)")};
-    const auto gamma{FindDecayParticle("gamma")};
-    const auto kept{FindDecayParticle("pi+")};
-    const auto fixedKept{FindDecayParticle("f0(500)")};
-    if (not CheckCondition(particleTable != nullptr and jPsi != nullptr and h1 != nullptr and gamma != nullptr and
-                               kept != nullptr and fixedKept != nullptr and kept->GetDecayTable() != nullptr and
-                               fixedKept->GetDecayTable() != nullptr,
-                           "Fail-closed test could not find its particles")) {
-        return EXIT_FAILURE;
-    }
-    const auto keptTable{kept->GetDecayTable()};
-    const auto fixedKeptTable{fixedKept->GetDecayTable()};
-    const auto checkTablesUnchanged{[&]() -> bool {
-        return CheckCondition(kept->GetDecayTable() == keptTable and fixedKept->GetDecayTable() == fixedKeptTable,
-                              "A failed installer changed existing hadron decay tables");
-    }};
-
-    // Missing state in the generated PDG header.
-    if (not CheckCondition(particleTable->Remove(jPsi) == jPsi and FindDecayParticle("J/psi") == nullptr,
-                           "Could not remove J/psi from the particle table")) {
-        return EXIT_FAILURE;
-    }
-    if (not CheckSingleFatal(RecordExceptions([] { HadronDecayInstaller{}; }),
-                             "Mustard.HadronDecayInstaller.StateNotFound", "J/psi") or
-        not checkTablesUnchanged()) {
-        return EXIT_FAILURE;
-    }
-    if (not CheckCondition(particleTable->Insert(jPsi) == jPsi, "Could not restore J/psi to the particle table")) {
-        return EXIT_FAILURE;
-    }
-
-    // Missing state in the fixed G4-default header. The PDG tables have
-    // already been built into the pending set and must not be installed.
-    if (not CheckCondition(particleTable->Remove(h1) == h1 and FindDecayParticle("h1(1170)") == nullptr,
-                           "Could not remove h1(1170) from the particle table")) {
-        return EXIT_FAILURE;
-    }
-    if (not CheckSingleFatal(RecordExceptions([] { HadronDecayInstaller{}; }),
-                             "Mustard.HadronDecayInstaller.StateNotFound", "h1(1170)") or
-        not checkTablesUnchanged()) {
-        return EXIT_FAILURE;
-    }
-    if (not CheckCondition(particleTable->Insert(h1) == h1, "Could not restore h1(1170) to the particle table")) {
-        return EXIT_FAILURE;
-    }
-
-    // Missing daughter only (not a state).
-    if (not CheckCondition(particleTable->Remove(gamma) == gamma and FindDecayParticle("gamma") == nullptr,
-                           "Could not remove gamma from the particle table")) {
-        return EXIT_FAILURE;
-    }
-    if (not CheckSingleFatal(RecordExceptions([] { HadronDecayInstaller{}; }),
-                             "Mustard.HadronDecayInstaller.DaughterNotFound", "gamma") or
-        not checkTablesUnchanged()) {
-        return EXIT_FAILURE;
-    }
-    if (not CheckCondition(particleTable->Insert(gamma) == gamma, "Could not restore gamma to the particle table")) {
-        return EXIT_FAILURE;
-    }
-    Mustard::MasterPrintLn("{}: hadron decay installer, physics adapter, fail-closed paths and spin physics verified.", testName);
+    Mustard::MasterPrintLn("{}: hadron decay installer, physics adapter and spin physics verified.", testName);
     return EXIT_SUCCESS;
 }
 
