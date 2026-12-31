@@ -28,7 +28,7 @@ HadronDecayPhysics::HadronDecayPhysics(int verbose) :
 
 auto HadronDecayPhysics::ConstructParticle() -> void {
     if (not fInstaller) {
-        fInstaller.emplace();
+        fInstaller.emplace(verboseLevel);
     }
 }
 

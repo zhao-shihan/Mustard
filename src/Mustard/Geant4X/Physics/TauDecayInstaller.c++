@@ -47,13 +47,16 @@
 
 namespace Mustard::Geant4X::inline Physics {
 
-TauDecayInstaller::TauDecayInstaller() {
+TauDecayInstaller::TauDecayInstaller(int verbose) {
     EnsureParticles();
     const auto tauMinus{G4TauMinus::Definition()};
     const auto tauPlus{G4TauPlus::Definition()};
-    auto tauMinusTable{BuildDecayTable(*tauMinus, false)};
-    auto tauPlusTable{BuildDecayTable(*tauPlus, true)};
-    if (tauMinusTable == nullptr or tauPlusTable == nullptr) {
+    auto tauMinusTable{BuildDecayTable(*tauMinus, false, verbose)};
+    if (tauMinusTable == nullptr) {
+        return;
+    }
+    auto tauPlusTable{BuildDecayTable(*tauPlus, true, verbose)};
+    if (tauPlusTable == nullptr) {
         return;
     }
     delete tauMinus->GetDecayTable();
@@ -69,7 +72,8 @@ auto TauDecayInstaller::EnsureParticles() -> void {
     G4ShortLivedConstructor::ConstructParticle();
 }
 
-auto TauDecayInstaller::BuildDecayTable(const G4ParticleDefinition& tau, bool tauPlus) -> std::unique_ptr<G4DecayTable> {
+auto TauDecayInstaller::BuildDecayTable(const G4ParticleDefinition& tau, bool tauPlus, int verbose) -> std::unique_ptr<G4DecayTable> {
+    static_assert(ssize(PDGTauDecayData::ChannelData{}.daughterName) <= PhaseSpaceDecayChannel::MaxDaughters());
     const auto particleTable{G4ParticleTable::GetParticleTable()};
     const std::string_view parentName{tau.GetParticleName()};
     auto table{std::make_unique<G4DecayTable>()};
@@ -81,16 +85,18 @@ auto TauDecayInstaller::BuildDecayTable(const G4ParticleDefinition& tau, bool ta
         std::array<std::string_view, PhaseSpaceDecayChannel::MaxDaughters()> daughterNames{};
         for (int i{}; i < daughterCount; ++i) {
             const auto name{channel.daughterName[i]};
-            if (not tauPlus) {
-                daughterNames[i] = name;
-                continue;
-            }
             const auto particle{particleTable->FindParticle(G4String{name})};
             if (particle == nullptr) [[unlikely]] {
                 Exception<FatalException>(
-                    "Mustard.TauDecayInstaller.ParticleNotFound",
-                    fmt::format("Particle '{}' is not defined in the particle table.", name));
+                    "Mustard.TauDecayInstaller.DaughterNotFound",
+                    fmt::format(
+                        "Daughter '{}' of state '{}' is not defined in the particle table.",
+                        name, parentName));
                 return nullptr;
+            }
+            if (not tauPlus) {
+                daughterNames[i] = name;
+                continue;
             }
             const auto antiparticle{particleTable->FindAntiParticle(particle)};
             if (antiparticle == nullptr) [[unlikely]] {
@@ -107,10 +113,11 @@ auto TauDecayInstaller::BuildDecayTable(const G4ParticleDefinition& tau, bool ta
             Expects(daughterCount == 3);
             decayChannel = std::make_unique<G4TauLeptonicDecayChannel>(
                 G4String{parentName}, channel.branchingRatio, G4String{daughterNames[0]});
+            decayChannel->SetVerboseLevel(verbose);
             break;
         case PDGTauDecayData::ChannelClass::PhaseSpace:
             decayChannel = std::make_unique<PhaseSpaceDecayChannel>(
-                parentName, channel.branchingRatio, std::span{daughterNames}.first(daughterCount));
+                parentName, channel.branchingRatio, std::span{daughterNames}.first(daughterCount), verbose);
             break;
         [[unlikely]] default:
             Exception<FatalException>(
@@ -118,8 +125,18 @@ auto TauDecayInstaller::BuildDecayTable(const G4ParticleDefinition& tau, bool ta
                 fmt::format("Channel of {} has an unknown channel class.", parentName));
             return nullptr;
         }
-        Expects(decayChannel != nullptr);
-        Expects(decayChannel->GetParent() == &tau);
+        Ensures(decayChannel != nullptr);
+        Ensures(decayChannel->GetParent() == &tau);
+        for (int j{}; j < daughterCount; ++j) {
+            if (decayChannel->GetDaughter(j) == nullptr) [[unlikely]] {
+                Exception<FatalException>(
+                    "Mustard.TauDecayInstaller.DaughterNotFound",
+                    fmt::format(
+                        "Daughter '{}' of state '{}' is not defined in the particle table.",
+                        decayChannel->GetDaughterName(j), parentName));
+                return nullptr;
+            }
+        }
         table->Insert(decayChannel.release());
     }
     Ensures(table->entries() == PDGTauDecayData::ChannelCount());

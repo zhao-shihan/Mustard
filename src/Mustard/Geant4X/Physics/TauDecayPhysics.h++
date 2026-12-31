@@ -30,8 +30,10 @@ namespace Mustard::Geant4X::inline Physics {
 ///
 /// The table construction and installation live in `TauDecayInstaller`; this
 /// class is only the Geant4 physics-list adapter. `ConstructParticle` lazily
-/// constructs the installer. `ConstructProcess` is intentionally a no-op
-/// because the Geant4 `Decay` process remains in place.
+/// constructs the installer with this constructor's verbose level.
+/// `ConstructProcess` is intentionally a no-op because the Geant4 `Decay`
+/// process remains in place; the physics list must still provide that process,
+/// for example through `G4DecayPhysics` or a reference physics list.
 class TauDecayPhysics : public G4VPhysicsConstructor {
 public:
     explicit TauDecayPhysics(int verbose);

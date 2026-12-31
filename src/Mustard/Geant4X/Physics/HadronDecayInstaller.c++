@@ -32,7 +32,6 @@
 #include "G4NeutronBetaDecayChannel.hh"
 #include "G4ParticleDefinition.hh"
 #include "G4ParticleTable.hh"
-#include "G4PhaseSpaceDecayChannel.hh"
 #include "G4PionRadiativeDecayChannel.hh"
 #include "G4ShortLivedConstructor.hh"
 #include "G4String.hh"
@@ -52,7 +51,7 @@
 
 namespace Mustard::Geant4X::inline Physics {
 
-HadronDecayInstaller::HadronDecayInstaller() {
+HadronDecayInstaller::HadronDecayInstaller(int verbose) {
     EnsureParticles();
     const auto particleTable{G4ParticleTable::GetParticleTable()};
     struct PendingTable {
@@ -74,7 +73,8 @@ HadronDecayInstaller::HadronDecayInstaller() {
                 return false;
             }
             const auto stateChannels{channelSpan.subspan(state.firstChannel, state.channelCount)};
-            auto table{BuildDecayTable(*particle, stateChannels)};
+            const auto daughterLimit{state.shortLived ? HadronDecayDataCommon::ShortLivedDecayMaxDaughters() : HadronDecayDataCommon::PhaseSpaceMaxDaughters()};
+            auto table{BuildDecayTable(*particle, stateChannels, daughterLimit, verbose)};
             if (table == nullptr) {
                 return false;
             }
@@ -100,8 +100,11 @@ auto HadronDecayInstaller::EnsureParticles() -> void {
     G4ShortLivedConstructor::ConstructParticle();
 }
 
-auto HadronDecayInstaller::BuildDecayTable(const G4ParticleDefinition& parent, std::span<const ChannelData> channels) -> std::unique_ptr<G4DecayTable> {
+auto HadronDecayInstaller::BuildDecayTable(const G4ParticleDefinition& parent, std::span<const ChannelData> channels,
+                                           int daughterLimit, int verbose) -> std::unique_ptr<G4DecayTable> {
     static_assert(PhaseSpaceDecayChannel::MaxDaughters() == HadronDecayDataCommon::PhaseSpaceMaxDaughters());
+    Expects(daughterLimit >= 2);
+    Expects(daughterLimit <= HadronDecayDataCommon::PhaseSpaceMaxDaughters());
     const auto particleTable{G4ParticleTable::GetParticleTable()};
     const auto& parentName{parent.GetParticleName()};
     auto table{std::make_unique<G4DecayTable>()};
@@ -109,7 +112,7 @@ auto HadronDecayInstaller::BuildDecayTable(const G4ParticleDefinition& parent, s
         const auto& channelData{channels[i]};
         const auto daughterCount{channelData.daughterCount};
         Expects(daughterCount >= 2);
-        Expects(daughterCount <= HadronDecayDataCommon::PhaseSpaceMaxDaughters());
+        Expects(daughterCount <= daughterLimit);
         std::array<std::string_view, HadronDecayDataCommon::PhaseSpaceMaxDaughters()> daughterNames{};
         for (int j{}; j < daughterCount; ++j) {
             daughterNames[j] = channelData.daughterName[j];
@@ -126,7 +129,7 @@ auto HadronDecayInstaller::BuildDecayTable(const G4ParticleDefinition& parent, s
         std::unique_ptr<G4VDecayChannel> channel;
         switch (channelData.channelClass) {
         case ChannelClass::PhaseSpace:
-            channel = std::make_unique<PhaseSpaceDecayChannel>(parentName, temporaryBR, std::span{daughterNames}.first(daughterCount));
+            channel = std::make_unique<PhaseSpaceDecayChannel>(parentName, temporaryBR, std::span{daughterNames}.first(daughterCount), verbose);
             break;
         case ChannelClass::KL3:
             Expects(daughterCount == 3);
@@ -150,8 +153,9 @@ auto HadronDecayInstaller::BuildDecayTable(const G4ParticleDefinition& parent, s
                 fmt::format("State '{}' has an unknown channel class.", parentName));
             return nullptr;
         }
-        Expects(channel != nullptr);
-        Expects(channel->GetParent() == &parent);
+        Ensures(channel != nullptr);
+        channel->SetVerboseLevel(verbose);
+        Ensures(channel->GetParent() == &parent);
         table->Insert(channel.release());
     }
     Ensures(table->entries() == ssize(channels));

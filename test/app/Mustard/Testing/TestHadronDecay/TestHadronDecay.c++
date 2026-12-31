@@ -171,6 +171,22 @@ auto CheckCondition(bool condition, std::string_view message, const std::source_
     return condition;
 }
 
+auto CheckSingleFatal(const std::vector<WarningRecorder::Entry>& entries, std::string_view expectedCode, std::string_view expectedText,
+                      const std::source_location& location = std::source_location::current()) -> bool {
+    if (not CheckCondition(ssize(entries) == 1, fmt::format("Expected exactly one G4 exception, got {}", ssize(entries)), location)) {
+        return false;
+    }
+    const auto& entry{entries.front()};
+    if (not CheckCondition(entry.severity == FatalException, "Expected a FatalException", location) or
+        not CheckCondition(entry.code == expectedCode,
+                           fmt::format("Expected exception code '{}', got '{}'", expectedCode, entry.code), location) or
+        not CheckCondition(std::string_view{entry.description}.find(expectedText) != std::string_view::npos,
+                           fmt::format("Expected exception message to mention '{}', got '{}'", expectedText, entry.description), location)) {
+        return false;
+    }
+    return true;
+}
+
 auto ChannelClassName(ChannelClass channelClass) -> std::string_view {
     switch (channelClass) {
     case ChannelClass::PhaseSpace:
@@ -214,7 +230,7 @@ auto KnownChannelClass(const G4VDecayChannel& channel) -> bool {
 }
 
 template<typename AStates, typename AChannels>
-auto CheckHeaderTables(const AStates& states, const AChannels& channels, bool generated) -> bool {
+auto CheckHeaderTables(const AStates& states, const AChannels& channels, bool generated, int expectedChannelVerbose) -> bool {
     const std::span<const ChannelData> channelSpan{channels};
     const auto phaseSpaceMaxDaughters{HadronDecayDataCommon::PhaseSpaceMaxDaughters()};
     const auto shortLivedMaxDaughters{HadronDecayDataCommon::ShortLivedDecayMaxDaughters()};
@@ -296,6 +312,11 @@ auto CheckHeaderTables(const AStates& states, const AChannels& channels, bool ge
                                    fmt::format("state '{}' channel {} is not the '{}' channel class", state.parentName, i, ChannelClassName(expected.channelClass)))) {
                 return false;
             }
+            if (not CheckCondition(channel->GetVerboseLevel() == expectedChannelVerbose,
+                                   fmt::format("state '{}' channel {} has verbose level {}, expected {}", state.parentName, i,
+                                               channel->GetVerboseLevel(), expectedChannelVerbose))) {
+                return false;
+            }
             if (not CheckCondition(std::abs(channel->GetBR() - expected.branchingRatio) <= 1e-12,
                                    fmt::format("state '{}' channel {} BR {:.17g} != header {:.17g}", state.parentName, i, channel->GetBR(), expected.branchingRatio))) {
                 return false;
@@ -325,6 +346,25 @@ auto CheckHeaderTables(const AStates& states, const AChannels& channels, bool ge
     return CheckCondition(primaryChannels == expectedPrimary and fallbackChannels == expectedFallback,
                           fmt::format("{} header channel type counts are {} primary + {} fallback, expected {} + {}",
                                       generated ? "generated" : "fixed-G4-default", primaryChannels, fallbackChannels, expectedPrimary, expectedFallback));
+}
+
+auto CheckCrossHeaderStateUniqueness() -> bool {
+    std::unordered_set<std::string_view> stateNames;
+    const auto addStates{[&](const auto& states) -> bool {
+        for (auto&& state : std::as_const(states)) {
+            if (not CheckCondition(stateNames.insert(state.parentName).second,
+                                   fmt::format("duplicate hadron state '{}' across headers", state.parentName))) {
+                return false;
+            }
+        }
+        return true;
+    }};
+    if (not addStates(PDGHadronDecayData::StateTable()) or
+        not addStates(FixedG4HadronDecayData::StateTable())) {
+        return false;
+    }
+    return CheckCondition(ssize(stateNames) == 394,
+                          fmt::format("hadron headers contain {} distinct states, expected 394", ssize(stateNames)));
 }
 
 auto CountDecayIntegrity() -> bool {
@@ -1589,16 +1629,17 @@ auto TestHadronDecay::Main(int argc, char* argv[]) const -> int {
     // The installer constructor ensures particle definitions, builds all tables,
     // and replaces the live tables.
     HadronDecayInstaller{};
-    if (not CheckHeaderTables(PDGHadronDecayData::StateTable(), PDGHadronDecayData::ChannelTable(), true) or
-        not CheckHeaderTables(FixedG4HadronDecayData::StateTable(), FixedG4HadronDecayData::ChannelTable(), false)) {
+    if (not CheckHeaderTables(PDGHadronDecayData::StateTable(), PDGHadronDecayData::ChannelTable(), true, 0) or
+        not CheckHeaderTables(FixedG4HadronDecayData::StateTable(), FixedG4HadronDecayData::ChannelTable(), false, 0) or
+        not CheckCrossHeaderStateUniqueness()) {
         return EXIT_FAILURE;
     }
     if (not CountDecayIntegrity()) {
         return EXIT_FAILURE;
     }
 
-    // Cover the physics adapter's lazy installer construction.
-    HadronDecayPhysics hadronDecay{0};
+    // Cover the physics adapter's lazy installer construction and verbose propagation.
+    HadronDecayPhysics hadronDecay{1};
     {
         const auto piPlus{FindDecayParticle("pi+")};
         if (not CheckCondition(piPlus != nullptr, "pi+ is not defined")) {
@@ -1617,8 +1658,8 @@ auto TestHadronDecay::Main(int argc, char* argv[]) const -> int {
             return EXIT_FAILURE;
         }
     }
-    if (not CheckHeaderTables(PDGHadronDecayData::StateTable(), PDGHadronDecayData::ChannelTable(), true) or
-        not CheckHeaderTables(FixedG4HadronDecayData::StateTable(), FixedG4HadronDecayData::ChannelTable(), false)) {
+    if (not CheckHeaderTables(PDGHadronDecayData::StateTable(), PDGHadronDecayData::ChannelTable(), true, 1) or
+        not CheckHeaderTables(FixedG4HadronDecayData::StateTable(), FixedG4HadronDecayData::ChannelTable(), false, 1)) {
         return EXIT_FAILURE;
     }
 
@@ -1774,43 +1815,70 @@ auto TestHadronDecay::Main(int argc, char* argv[]) const -> int {
         return EXIT_FAILURE;
     }
 
-    // Fail-closed stage: after removing a required state, a fresh installer
-    // must report a fatal exception and leave all live tables untouched.
+    // Fail-closed stages: each failed installer must report the exact fatal
+    // exception and leave all existing decay tables untouched.
     const auto particleTable{G4ParticleTable::GetParticleTable()};
-    const auto victim{FindDecayParticle("J/psi")};
+    const auto jPsi{FindDecayParticle("J/psi")};
+    const auto h1{FindDecayParticle("h1(1170)")};
+    const auto gamma{FindDecayParticle("gamma")};
     const auto kept{FindDecayParticle("pi+")};
-    if (not CheckCondition(particleTable != nullptr and victim != nullptr and kept != nullptr and kept->GetDecayTable() != nullptr,
+    const auto fixedKept{FindDecayParticle("f0(500)")};
+    if (not CheckCondition(particleTable != nullptr and jPsi != nullptr and h1 != nullptr and gamma != nullptr and
+                               kept != nullptr and fixedKept != nullptr and kept->GetDecayTable() != nullptr and
+                               fixedKept->GetDecayTable() != nullptr,
                            "Fail-closed test could not find its particles")) {
         return EXIT_FAILURE;
     }
     const auto keptTable{kept->GetDecayTable()};
-    if (not CheckCondition(particleTable->Remove(victim) == victim and FindDecayParticle("J/psi") == nullptr,
+    const auto fixedKeptTable{fixedKept->GetDecayTable()};
+    const auto checkTablesUnchanged{[&]() -> bool {
+        return CheckCondition(kept->GetDecayTable() == keptTable and fixedKept->GetDecayTable() == fixedKeptTable,
+                              "A failed installer changed existing hadron decay tables");
+    }};
+
+    // Missing state in the generated PDG header.
+    if (not CheckCondition(particleTable->Remove(jPsi) == jPsi and FindDecayParticle("J/psi") == nullptr,
                            "Could not remove J/psi from the particle table")) {
         return EXIT_FAILURE;
     }
-    std::vector<WarningRecorder::Entry> failureEntries{};
-    {
-        ScopedExceptionRecorder recorder{};
-        HadronDecayInstaller{};
-        failureEntries = recorder.Entries();
-    }
-    bool fatalReported{};
-    for (auto&& entry : std::as_const(failureEntries)) {
-        if (entry.severity == FatalException and entry.code.starts_with("Mustard.HadronDecayInstaller.")) {
-            fatalReported = true;
-        }
-    }
-    if (not CheckCondition(fatalReported, "A missing hadron state did not raise a HadronDecayInstaller fatal exception")) {
+    if (not CheckSingleFatal(RecordExceptions([] { HadronDecayInstaller{}; }),
+                             "Mustard.HadronDecayInstaller.StateNotFound", "J/psi") or
+        not checkTablesUnchanged()) {
         return EXIT_FAILURE;
     }
-    if (not CheckCondition(kept->GetDecayTable() == keptTable,
-                           "Failed installer construction changed the pi+ decay table")) {
+    if (not CheckCondition(particleTable->Insert(jPsi) == jPsi, "Could not restore J/psi to the particle table")) {
         return EXIT_FAILURE;
     }
-    if (not CheckCondition(particleTable->Insert(victim) == victim, "Could not restore J/psi to the particle table")) {
+
+    // Missing state in the fixed G4-default header. The PDG tables have
+    // already been built into the pending set and must not be installed.
+    if (not CheckCondition(particleTable->Remove(h1) == h1 and FindDecayParticle("h1(1170)") == nullptr,
+                           "Could not remove h1(1170) from the particle table")) {
         return EXIT_FAILURE;
     }
-    Mustard::MasterPrintLn("{}: hadron decay installer, physics adapter, fail-closed path and spin physics verified.", testName);
+    if (not CheckSingleFatal(RecordExceptions([] { HadronDecayInstaller{}; }),
+                             "Mustard.HadronDecayInstaller.StateNotFound", "h1(1170)") or
+        not checkTablesUnchanged()) {
+        return EXIT_FAILURE;
+    }
+    if (not CheckCondition(particleTable->Insert(h1) == h1, "Could not restore h1(1170) to the particle table")) {
+        return EXIT_FAILURE;
+    }
+
+    // Missing daughter only (not a state).
+    if (not CheckCondition(particleTable->Remove(gamma) == gamma and FindDecayParticle("gamma") == nullptr,
+                           "Could not remove gamma from the particle table")) {
+        return EXIT_FAILURE;
+    }
+    if (not CheckSingleFatal(RecordExceptions([] { HadronDecayInstaller{}; }),
+                             "Mustard.HadronDecayInstaller.DaughterNotFound", "gamma") or
+        not checkTablesUnchanged()) {
+        return EXIT_FAILURE;
+    }
+    if (not CheckCondition(particleTable->Insert(gamma) == gamma, "Could not restore gamma to the particle table")) {
+        return EXIT_FAILURE;
+    }
+    Mustard::MasterPrintLn("{}: hadron decay installer, physics adapter, fail-closed paths and spin physics verified.", testName);
     return EXIT_SUCCESS;
 }
 

@@ -42,11 +42,13 @@ namespace Mustard::Geant4X::inline Physics {
 class HadronDecayInstaller {
 public:
     /// @brief Construct the installer and install the hadron decay tables.
-    HadronDecayInstaller();
+    /// @param verbose Geant4 verbose level for the constructed decay channels.
+    explicit HadronDecayInstaller(int verbose = 0);
 
 private:
     static auto EnsureParticles() -> void;
-    static auto BuildDecayTable(const G4ParticleDefinition& parent, std::span<const ChannelData> channels) -> std::unique_ptr<G4DecayTable>;
+    static auto BuildDecayTable(const G4ParticleDefinition& parent, std::span<const ChannelData> channels,
+                                int daughterLimit, int verbose) -> std::unique_ptr<G4DecayTable>;
 };
 
 } // namespace Mustard::Geant4X::inline Physics

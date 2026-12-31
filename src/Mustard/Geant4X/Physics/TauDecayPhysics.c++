@@ -28,7 +28,7 @@ TauDecayPhysics::TauDecayPhysics(int verbose) :
 
 auto TauDecayPhysics::ConstructParticle() -> void {
     if (not fInstaller) {
-        fInstaller.emplace();
+        fInstaller.emplace(verboseLevel);
     }
 }
 

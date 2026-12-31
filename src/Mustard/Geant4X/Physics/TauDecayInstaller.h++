@@ -30,8 +30,8 @@ namespace Mustard::Geant4X::inline Physics {
 /// Constructing an installer ensures the required particle definitions exist,
 /// builds both `tau-` and `tau+` tables from `PDGTauDecayData`, and replaces
 /// the live decay tables. The `tau+` table is obtained by Geant4 antiparticle
-/// lookup. The previous tables are deleted; the original Geant4 tables are not
-/// retained.
+/// lookup. Missing daughter particles in the particle table are fatal errors.
+/// The previous tables are deleted; the original Geant4 tables are not retained.
 ///
 /// The installer acts on the global particle table and supports one table per
 /// process (Mustard's serial run manager or one table per MPI process); a
@@ -42,11 +42,12 @@ namespace Mustard::Geant4X::inline Physics {
 class TauDecayInstaller {
 public:
     /// @brief Construct the installer and install the tau decay tables.
-    TauDecayInstaller();
+    /// @param verbose Geant4 verbose level for the constructed decay channels.
+    explicit TauDecayInstaller(int verbose = 0);
 
 private:
     static auto EnsureParticles() -> void;
-    static auto BuildDecayTable(const G4ParticleDefinition& tau, bool tauPlus) -> std::unique_ptr<G4DecayTable>;
+    static auto BuildDecayTable(const G4ParticleDefinition& tau, bool tauPlus, int verbose) -> std::unique_ptr<G4DecayTable>;
 };
 
 } // namespace Mustard::Geant4X::inline Physics

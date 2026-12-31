@@ -29,10 +29,10 @@ HadronTauDecayPhysics::HadronTauDecayPhysics(int verbose) :
 
 auto HadronTauDecayPhysics::ConstructParticle() -> void {
     if (not fHadronDecay) {
-        fHadronDecay.emplace();
+        fHadronDecay.emplace(verboseLevel);
     }
     if (not fTauDecay) {
-        fTauDecay.emplace();
+        fTauDecay.emplace(verboseLevel);
     }
 }
 
