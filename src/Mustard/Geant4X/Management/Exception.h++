@@ -26,106 +26,59 @@
 namespace Mustard::Geant4X::inline Management {
 
 /// @brief Issue a G4Exception with Mustard-level logging.
-///
-/// Calls the appropriate Mustard print function (`PrintWarning` for `JustWarning`,
-/// `PrintError` for all other severities except `IgnoreTheIssue`) before invoking
-/// `G4Exception`.
-///
-/// For `FatalException` and `FatalErrorInArgument`, reports through `G4Exception`
-/// with its abort path suppressed and terminates with `std::_Exit(EXIT_FAILURE)`
-/// instead of returning. This overload is not `[[noreturn]]` because non-fatal
-/// severities return.
-///
+/// @details Fatal severities terminate the process by `SIGABRT`.
 /// @param severity The G4Exception severity.
-/// @param code     The exception code, a stable identifier. The recommended format is
-///                 `ApplicationOrLibrary.ClassOrModule.Description`, for example
-///                 `Mustard.HadronDecayMakeSpinPhysics.HadronNotDefined`.
-/// @param message  The exception message.
-/// @param loc      Source location of the call site. Default is current.
+/// @param code The exception code.
+/// @param message The exception message.
+/// @param loc The call site.
 auto Exception(G4ExceptionSeverity severity, const std::string& code, const std::string& message,
                const std::source_location& loc = std::source_location::current()) -> void;
 
-/// @brief Issue a non-fatal G4Exception with Mustard-level logging, severity fixed at compile time.
-///
-/// Equivalent to `Exception(S, code, message, loc)`. Useful when the severity
-/// is known statically. This overload excludes `FatalException` and
-/// `FatalErrorInArgument`, which have their own non-returning overload below.
-///
-/// @tparam S       The G4Exception severity (compile-time constant, not a fatal severity).
-/// @param code     The exception code, a stable identifier. The recommended format is
-///                 `ApplicationOrLibrary.ClassOrModule.Description`, for example
-///                 `Mustard.HadronDecayMakeSpinPhysics.HadronNotDefined`.
-/// @param message  The exception message.
-/// @param loc      Source location of the call site. Default is current.
+/// @brief Issue a non-fatal G4Exception with Mustard-level logging.
+/// @tparam S The G4Exception severity.
+/// @param code The exception code.
+/// @param message The exception message.
+/// @param loc The call site.
 template<G4ExceptionSeverity S>
     requires(S != FatalException and S != FatalErrorInArgument)
 auto Exception(const std::string& code, const std::string& message,
                const std::source_location& loc = std::source_location::current()) -> void { Exception(S, code, message, loc); }
 
-/// @brief Issue a fatal G4Exception with Mustard-level logging and exit.
-///
-/// For `FatalException` and `FatalErrorInArgument`, reports through `G4Exception`
-/// with its abort path suppressed and terminates with `std::_Exit(EXIT_FAILURE)`.
-/// This overload does not return.
-///
-/// @tparam S       Must be `FatalException` or `FatalErrorInArgument`.
-/// @param code     The exception code, a stable identifier. The recommended format is
-///                 `ApplicationOrLibrary.ClassOrModule.Description`, for example
-///                 `Mustard.HadronDecayMakeSpinPhysics.HadronNotDefined`.
-/// @param message  The exception message.
-/// @param loc      Source location of the call site. Default is current.
+/// @brief Issue a fatal G4Exception with Mustard-level logging, terminating the process by `SIGABRT`.
+/// @tparam S The G4Exception severity.
+/// @param code The exception code.
+/// @param message The exception message.
+/// @param loc The call site.
 template<G4ExceptionSeverity S>
     requires(S == FatalException or S == FatalErrorInArgument)
 [[noreturn]] auto Exception(const std::string& code, const std::string& message,
                             const std::source_location& loc = std::source_location::current()) -> void;
 
 /// @brief Issue a G4Exception with Mustard-level logging, only from the master process.
-///
-/// Identical to `Exception`, but the call (both the Mustard print and the `G4Exception`
-/// invocation) only executes when MPI is unavailable or the current process has rank 0.
-/// For fatal severities, only the master reports and every process terminates; for
-/// other severities, non-master processes skip the call and return. This overload is
-/// not `[[noreturn]]` because non-fatal severities return.
-///
+/// @details Fatal severities must be called on every rank; every calling process terminates by `SIGABRT`.
 /// @param severity The G4Exception severity.
-/// @param code     The exception code, a stable identifier. The recommended format is
-///                 `ApplicationOrLibrary.ClassOrModule.Description`, for example
-///                 `Mustard.HadronDecayMakeSpinPhysics.HadronNotDefined`.
-/// @param message  The exception message.
-/// @param loc      Source location of the call site. Default is current.
+/// @param code The exception code.
+/// @param message The exception message.
+/// @param loc The call site.
 auto MasterException(G4ExceptionSeverity severity, const std::string& code, const std::string& message,
                      const std::source_location& loc = std::source_location::current()) -> void;
 
-/// @brief Issue a non-fatal G4Exception with Mustard-level logging, only from the master process,
-///        severity fixed at compile time.
-///
-/// Equivalent to `MasterException(S, code, message, loc)`. This overload is not
-/// `[[noreturn]]`; the fatal-severity overload below reports on the master process
-/// and terminates every process.
-///
-/// @tparam S       The G4Exception severity (compile-time constant, not a fatal severity).
-/// @param code     The exception code, a stable identifier. The recommended format is
-///                 `ApplicationOrLibrary.ClassOrModule.Description`, for example
-///                 `Mustard.HadronDecayMakeSpinPhysics.HadronNotDefined`.
-/// @param message  The exception message.
-/// @param loc      Source location of the call site. Default is current.
+/// @brief Issue a non-fatal G4Exception with Mustard-level logging, only from the master process.
+/// @tparam S The G4Exception severity.
+/// @param code The exception code.
+/// @param message The exception message.
+/// @param loc The call site.
 template<G4ExceptionSeverity S>
     requires(S != FatalException and S != FatalErrorInArgument)
 auto MasterException(const std::string& code, const std::string& message,
                      const std::source_location& loc = std::source_location::current()) -> void { MasterException(S, code, message, loc); }
 
-/// @brief Issue a fatal G4Exception with Mustard-level logging from the master process and exit.
-///
-/// For `FatalException` and `FatalErrorInArgument`, reports on the master process
-/// with G4's abort path suppressed and terminates every process with
-/// `std::_Exit(EXIT_FAILURE)`. This overload does not return.
-///
-/// @tparam S       Must be `FatalException` or `FatalErrorInArgument`.
-/// @param code     The exception code, a stable identifier. The recommended format is
-///                 `ApplicationOrLibrary.ClassOrModule.Description`, for example
-///                 `Mustard.HadronDecayMakeSpinPhysics.HadronNotDefined`.
-/// @param message  The exception message.
-/// @param loc      Source location of the call site. Default is current.
+/// @brief Issue a fatal G4Exception with Mustard-level logging from the master process.
+/// @details Every rank must call this overload; every calling process terminates by `SIGABRT`.
+/// @tparam S The G4Exception severity.
+/// @param code The exception code.
+/// @param message The exception message.
+/// @param loc The call site.
 template<G4ExceptionSeverity S>
     requires(S == FatalException or S == FatalErrorInArgument)
 [[noreturn]] auto MasterException(const std::string& code, const std::string& message,

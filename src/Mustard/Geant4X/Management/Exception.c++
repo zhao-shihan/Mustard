@@ -19,96 +19,79 @@
 #include "Mustard/Geant4X/Management/Exception.h++"
 #include "Mustard/IO/PrettyLog.h++"
 
-#include "G4StateManager.hh"
-#include "G4VExceptionHandler.hh"
 #include "G4ios.hh"
 
 #include "mp1/mp1.hpp"
 
-#include "muc/utility"
-
-#include "gsl/gsl"
-
+#include <csignal>
 #include <cstdio>
 #include <cstdlib>
 #include <iostream>
-#include <optional>
 #include <string>
 
 namespace Mustard::Geant4X::inline Management {
 
 namespace impl {
 namespace {
+namespace ExceptionImpl {
 
-class FatalExceptionHandler : public G4VExceptionHandler {
-public:
-    explicit FatalExceptionHandler(G4VExceptionHandler* previous) :
-        fPrevious{previous} {}
+auto FlushStreams() -> void {
+    G4cerr.flush();
+    G4debug.flush();
+    G4cout.flush();
+    std::cerr.flush();
+    std::clog.flush();
+    std::cout.flush();
+    std::fflush(stderr);
+    std::fflush(stdout);
+}
 
-    [[noreturn]] ~FatalExceptionHandler() override {
-        G4cerr.flush();
-        G4debug.flush();
-        G4cout.flush();
-        std::cerr.flush();
-        std::clog.flush();
-        std::cout.flush();
-        std::fflush(stderr);
-        std::fflush(stdout);
-        std::_Exit(EXIT_FAILURE);
-    }
+[[noreturn]] auto Abort() -> void {
+    FlushStreams();
+    std::signal(SIGABRT, SIG_DFL);
+    std::abort();
+}
 
-    auto Notify(gsl::czstring originOfException, gsl::czstring exceptionCode, G4ExceptionSeverity severity, gsl::czstring description) -> bool override {
-        if (fPrevious != nullptr) {
-            fPrevious->Notify(originOfException, exceptionCode, severity, description);
-        }
-        return false;
-    }
-
-private:
-    G4VExceptionHandler* fPrevious;
-};
-
-auto Exception(G4ExceptionSeverity severity, const std::string& code, const std::string& message,
-               const std::source_location& loc, bool issue) -> void {
-    std::optional<impl::FatalExceptionHandler> handler;
-    switch (severity) {
-    case FatalException:
-    case FatalErrorInArgument:
-        handler.emplace(G4StateManager::GetStateManager()->GetExceptionHandler());
-        [[fallthrough]];
-    case RunMustBeAborted:
-    case EventMustBeAborted:
-        if (issue) {
-            PrintError(G4cerr, message, loc);
-        }
-        break;
-    case JustWarning:
-        if (issue) {
-            PrintWarning(G4cerr, message, loc);
-        }
-        break;
-    case IgnoreTheIssue:
-        break;
-    }
-    if (issue) {
-        G4Exception(loc.function_name(), code.c_str(), severity, message.c_str());
+auto PrintMessage(G4ExceptionSeverity severity, const std::string& message, const std::source_location& loc) -> void {
+    if (severity == JustWarning) {
+        PrintWarning(G4cerr, message, loc);
+    } else if (severity != IgnoreTheIssue) {
+        PrintError(G4cerr, message, loc);
     }
 }
 
+auto OnMaster() -> bool {
+    return not mp1::available() or mp1::comm_world().rank() == 0;
+}
+
+[[noreturn]] auto RaiseFatal(G4ExceptionSeverity severity, const std::string& code, const std::string& message,
+                             const std::source_location& loc) -> void {
+    // Let G4 print its fatal report and abort without Mustard's stack-trace handler.
+    FlushStreams();
+    std::signal(SIGABRT, SIG_DFL);
+    PrintMessage(severity, message, loc);
+    G4Exception(loc.function_name(), code.c_str(), severity, message.c_str());
+    Abort();
+}
+
+} // namespace ExceptionImpl
 } // namespace
 } // namespace impl
 
 auto Exception(G4ExceptionSeverity severity, const std::string& code, const std::string& message,
                const std::source_location& loc) -> void {
-    impl::Exception(severity, code, message, loc, true);
+    if (severity == FatalException or severity == FatalErrorInArgument) {
+        impl::ExceptionImpl::RaiseFatal(severity, code, message, loc);
+    }
+    impl::ExceptionImpl::PrintMessage(severity, message, loc);
+    G4Exception(loc.function_name(), code.c_str(), severity, message.c_str());
 }
 
 template<G4ExceptionSeverity S>
     requires(S == FatalException or S == FatalErrorInArgument)
 auto Exception(const std::string& code, const std::string& message,
                const std::source_location& loc) -> void {
-    Exception(S, code, message, loc);
-    muc::unreachable();
+    impl::ExceptionImpl::RaiseFatal(S, code, message, loc);
 }
 
 template auto Exception<FatalException>(const std::string&, const std::string&, const std::source_location&) -> void;
@@ -116,15 +99,21 @@ template auto Exception<FatalErrorInArgument>(const std::string&, const std::str
 
 auto MasterException(G4ExceptionSeverity severity, const std::string& code, const std::string& message,
                      const std::source_location& loc) -> void {
-    impl::Exception(severity, code, message, loc, not mp1::available() or mp1::comm_world().rank() == 0);
+    if (impl::ExceptionImpl::OnMaster()) {
+        Exception(severity, code, message, loc);
+    } else if (severity == FatalException or severity == FatalErrorInArgument) {
+        impl::ExceptionImpl::Abort();
+    }
 }
 
 template<G4ExceptionSeverity S>
     requires(S == FatalException or S == FatalErrorInArgument)
 auto MasterException(const std::string& code, const std::string& message,
                      const std::source_location& loc) -> void {
-    MasterException(S, code, message, loc);
-    muc::unreachable();
+    if (impl::ExceptionImpl::OnMaster()) {
+        impl::ExceptionImpl::RaiseFatal(S, code, message, loc);
+    }
+    impl::ExceptionImpl::Abort();
 }
 
 template auto MasterException<FatalException>(const std::string&, const std::string&, const std::source_location&) -> void;

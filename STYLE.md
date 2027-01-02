@@ -1240,7 +1240,7 @@ private:
 - Usually use standard library exceptions: `std::runtime_error`, `std::invalid_argument`, etc.
 - Use `[[likely]]` and `[[unlikely]]` only for branches whose relative likelihood is known and strongly asymmetric
 - Omit `[[unlikely]]` when the branch unconditionally ends in a `throw` expression or a call explicitly declared `[[noreturn]]`, such as `Mustard::Throw` or the fatal-severity overloads of `Geant4X::Exception` and `Geant4X::MasterException`. The runtime-severity `Geant4X::Exception`/`MasterException` overloads and `G4Exception` are not declared `[[noreturn]]`, even for fatal severities, so branches that enter them generally still need `[[unlikely]]`
-- The fatal-severity overloads of `Geant4X::Exception` and `Geant4X::MasterException` (`FatalException` and `FatalErrorInArgument`) are `[[noreturn]]`: they report through `G4Exception` with its abort path suppressed and then call `std::_Exit(EXIT_FAILURE)`, avoiding the configured SIGABRT stack-trace handler (the `MasterException` overloads report only on the master process and terminate every process). A fatal severity passed to a runtime-severity overload follows the same terminating path, but those overloads are not declared `[[noreturn]]` because non-fatal severities return. Do not write fallthrough returns, null checks, or other handling that assumes they can return
+- The fatal-severity overloads of `Geant4X::Exception` and `Geant4X::MasterException` (`FatalException` and `FatalErrorInArgument`) are `[[noreturn]]`: they flush output, restore the default `SIGABRT` disposition, report through `G4Exception`, and terminate by `SIGABRT`, avoiding the configured SIGABRT stack-trace handler (the `MasterException` overloads report only on the master process and terminate each calling process; every rank must call them for all processes to terminate). A fatal severity passed to a runtime-severity overload follows the same terminating path, but those overloads are not declared `[[noreturn]]` because non-fatal severities return. Do not write fallthrough returns, null checks, or other handling that assumes they can return
 
 ```cpp
 if (not opened) {
@@ -1303,13 +1303,13 @@ const auto alpha{1 / 137.035999084};
 
 ### Free Functions
 - Avoid namespace-scope free functions in implementation files. Unity build combines translation units, so an otherwise file-local helper is not isolated; prefer a local lambda, a private static member function, or a named helper in an appropriate namespace.
-- An anonymous namespace is not a unity-build isolation boundary: do not put production constants, helper functions, or objects in one; use private static class members or local lambdas.
+- An anonymous namespace is not a unity-build isolation boundary: files combined into one unity translation unit share its unnamed namespace, so do not rely on anonymity to avoid collisions among production helpers/constants/objects. Anonymous namespaces remain valid for internal linkage; keep helper names unique or group related helpers in a nested named namespace.
 - Test-only free functions and helper types go in a named namespace nested inside the anonymous namespace (for example `namespace { namespace TestFooSection { ... } }`), or in a test class's private static members. The named inner namespace keeps test helpers grouped and prevents collisions between anonymous namespaces merged by the unity build.
 - Use a free function only when none of those fits.
 
 ### Logging and Errors
 - Code that is a Geant4 extension (process, channel, physics list, geometry, ...) uses `Geant4X::Exception<G4ExceptionSeverity>` for its error paths; use `Exception<JustWarning>`/`MasterException<JustWarning>` for warnings that must go through `G4Exception`.
-- Use `MasterException<TYPE>` when the report should be issued only by the master process; a fatal severity terminates every process. Never hide a condition that every rank must handle.
+- Use `MasterException<TYPE>` when the report should be issued only by the master process. For a fatal severity, every rank must call it; each calling process terminates itself. Never hide a condition that every rank must handle.
 - Every `Geant4X::Exception`/`MasterException` call passes a stable exception code as its first argument, or as its second argument when the severity is a runtime parameter. The recommended format is `<ApplicationOrLibrary>.<ClassOrModule>.<Description>` (for example `Mustard.HadronDecayMakeSpinPhysics.HadronNotDefined`): the application or library, the class or module that raises the error, then a short CamelCase description. Keep the code unchanged when the message wording changes, and reuse the same code for sites that report the same condition.
 - Use the template-severity form (`Exception<S>`, `MasterException<S>`) when the severity is fixed, and the runtime-severity overload only when the severity varies at runtime.
 - Non-Geant4 Mustard code uses ordinary `(Master)PrintInfo/Warning/Error` and `Throw`; do not force `G4Exception` into ordinary utility/test code.
@@ -1599,7 +1599,7 @@ public:
 - [ ] Pass a stable `<ApplicationOrLibrary>.<ClassOrModule>.<Description>` exception code to `Geant4X::Exception`/`MasterException` (first argument, or second when the severity is a runtime parameter)
 - [ ] Do not repeat the source or class name in `Geant4X::Exception`, `MasterException`, or `(Master)PrintWarning` messages; those helpers report the source location automatically
 - [ ] Mark branches entering the runtime-severity `Geant4X::Exception`/`MasterException` overloads or `G4Exception` as `[[unlikely]]` when applicable; they are not `[[noreturn]]`, even for fatal severities
-- [ ] Do not write fallthrough returns, null checks, or other guards after the fatal-severity overloads of `Geant4X::Exception` or `Geant4X::MasterException`; they are `[[noreturn]]` and call `std::_Exit(EXIT_FAILURE)`
+- [ ] Do not write fallthrough returns, null checks, or other guards after the fatal-severity overloads of `Geant4X::Exception` or `Geant4X::MasterException`; they are `[[noreturn]]` and terminate by `SIGABRT`
 - [ ] Catch exceptions only where they are resolved locally; otherwise do not catch them (uncaught exceptions are acceptable)
 
 ### Best Practices
