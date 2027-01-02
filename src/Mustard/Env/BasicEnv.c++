@@ -1,6 +1,6 @@
 // -*- C++ -*-
 //
-// Copyright (C) 2020-2026  Shihan Zhao and contributors
+// Copyright (C) 2020-2027  Shihan Zhao and contributors
 //
 // This file is part of Mustard, an offline software framework for HEP experiments.
 //
@@ -132,7 +132,7 @@ auto BasicEnv::PrintStartBannerBody(int argc, char* argv[]) const -> void {
     Print(fmt::emphasis::bold | fmt::emphasis::italic,
           " An offline software framework for HEP experiments\n");
     Print(fmt::emphasis::bold,
-          " Copyright (C) 2020-2026  Shihan Zhao and contributors\n"
+          " Copyright (C) 2020-2027  Shihan Zhao and contributors\n"
           "\n"
           " Compiled by {} C++ compiler {}\n"
           " Start at {}\n"
