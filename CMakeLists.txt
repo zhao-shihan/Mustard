@@ -1,4 +1,4 @@
-# Copyright (C) 2020-2026  Shihan Zhao and contributors
+# Copyright (C) 2020-2027  Shihan Zhao and contributors
 #
 # This file is part of Mustard, an offline software framework for HEP experiments.
 #
@@ -17,8 +17,8 @@
 cmake_minimum_required(VERSION 3.27)
 
 set(MUSTARD_VERSION_MAJOR 0)
-set(MUSTARD_VERSION_MINOR 26)
-set(MUSTARD_VERSION_PATCH 1229)
+set(MUSTARD_VERSION_MINOR 27)
+set(MUSTARD_VERSION_PATCH 102)
 set(MUSTARD_VERSION ${MUSTARD_VERSION_MAJOR}.${MUSTARD_VERSION_MINOR}.${MUSTARD_VERSION_PATCH})
 
 project(Mustard

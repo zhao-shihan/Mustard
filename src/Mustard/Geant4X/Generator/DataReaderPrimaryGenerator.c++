@@ -1,6 +1,6 @@
 // -*- C++ -*-
 //
-// Copyright (C) 2020-2026  Shihan Zhao and contributors
+// Copyright (C) 2020-2027  Shihan Zhao and contributors
 //
 // This file is part of Mustard, an offline software framework for HEP experiments.
 //
@@ -127,7 +127,6 @@ auto DataReaderPrimaryGenerator::GeneratePrimaryVertex(G4Event* event) -> void {
             Exception<FatalException>(
                 "Mustard.DataReaderPrimaryGenerator.FailedToReadVertexData",
                 "Failed to read vertex data.");
-            return;
         }
         for (auto&& vertex : chunk) {
             const auto primaryVertex(new G4PrimaryVertex{

@@ -1,6 +1,6 @@
 // -*- C++ -*-
 //
-// Copyright (C) 2020-2026  Shihan Zhao and contributors
+// Copyright (C) 2020-2027  Shihan Zhao and contributors
 //
 // This file is part of Mustard, an offline software framework for HEP experiments.
 //
@@ -65,13 +65,11 @@ PhaseSpaceDecayChannel::PhaseSpaceDecayChannel(std::string_view parentName, doub
             fmt::format(
                 "Expected between {} and {} daughters, got {}.",
                 fgMinDaughters, fgMaxDaughters, daughterCount));
-        return;
     }
     if (parentName.empty()) [[unlikely]] {
         Exception<FatalException>(
             "Mustard.PhaseSpaceDecayChannel.EmptyParentName",
             "Parent name must not be empty.");
-        return;
     }
     SetParent(G4String{parentName});
     SetBR(br);
@@ -83,7 +81,6 @@ PhaseSpaceDecayChannel::PhaseSpaceDecayChannel(std::string_view parentName, doub
                 fmt::format(
                     "Parent '{}' has an empty daughter name at index {}.",
                     parentName, i));
-            return;
         }
         SetDaughter(i, G4String{daughterNames[i]});
     }
@@ -252,7 +249,6 @@ auto PhaseSpaceDecayChannel::ComputeSamplingSpec(double parentMass) -> SamplingS
             fmt::format(
                 "Invalid decay range mass {} for parent '{}'.",
                 rangeMass, GetParentName()));
-        return spec;
     }
     if (not spec.withWidth or sumWidthSquared <= 0 or rangeMass == 0) {
         // rangeMass == 0 is Geant4's zero-width limit; nominal daughter masses are used.

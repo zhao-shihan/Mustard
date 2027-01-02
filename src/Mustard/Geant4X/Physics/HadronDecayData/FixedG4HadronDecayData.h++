@@ -1,6 +1,6 @@
 // -*- C++ -*-
 //
-// Copyright (C) 2020-2026  Shihan Zhao and contributors
+// Copyright (C) 2020-2027  Shihan Zhao and contributors
 //
 // This file is part of Mustard, an offline software framework for HEP experiments.
 //
@@ -31,35 +31,28 @@ namespace Mustard::Geant4X::inline Physics::inline HadronDecayData {
 /// @brief Self-contained snapshots of repaired Geant4 default decay tables.
 ///
 /// These tables cover the non-generated states whose Geant4 default decay
-/// tables need a compatibility repair.  Channels are in the exact final
-/// validated order with final normalized branching fractions; copied Geant4
-/// default base channels are marked FromG4Default and repair fallbacks
-/// TechnicalFallback.  The base channels were copied from the validated
-/// Geant4 default tables.
-/// Phase-space channels are installed with
+/// tables need a compatibility repair.  Channels are in the final table
+/// order with final normalized branching fractions; copied Geant4 default
+/// base channels are marked FromG4Default and repair fallbacks
+/// TechnicalFallback.  The base channels were copied from the Geant4
+/// default tables at generation time.
+/// Phase-space channels are built with
 /// Mustard::Geant4X::PhaseSpaceDecayChannel.
-/// The runtime builds these tables without reading live Geant4 default
-/// tables, so a Geant4 version or physics-list change cannot silently alter
-/// them.  Physics-list coverage is validated after installation against the
-/// G4-default tables.
+/// This header embeds the complete table data; constructing the decay
+/// tables does not read live Geant4 default tables, so a Geant4 version
+/// or physics-list change cannot silently alter them.
 class FixedG4HadronDecayData {
 public:
     /// @brief Returns all fixed-table channels, grouped by state in final order.
-    static constexpr auto ChannelTable() -> auto { return std::span{fgChannelData, fgChannelCount}; }
+    static constexpr auto ChannelTable() -> auto { return std::span{fgChannelData}; }
     /// @brief Returns all fixed G4-default states.
-    static constexpr auto StateTable() -> auto { return std::span{fgStateData, fgStateCount}; }
+    static constexpr auto StateTable() -> auto { return std::span{fgStateData}; }
     /// @brief Returns the number of fixed channels.
-    static constexpr auto ChannelCount() -> auto { return fgChannelCount; }
+    static constexpr auto ChannelCount() -> auto { return static_cast<int>(std::ssize(fgChannelData)); }
     /// @brief Returns the number of fixed states.
-    static constexpr auto StateCount() -> auto { return fgStateCount; }
-    /// @brief Returns the SHA-256 of the canonical table payload, not of this header file.
-    static constexpr auto DataSHA256() -> auto { return fgDataSHA256; }
+    static constexpr auto StateCount() -> auto { return static_cast<int>(std::ssize(fgStateData)); }
 
 private:
-    static constexpr int fgChannelCount{213};
-    static constexpr int fgStateCount{48};
-    static constexpr std::string_view fgDataSHA256{"59f6bd849583bb8fd601003fc6fea3b84cebec98845089224445b2eb2cbd3783"};
-
     // clang-format off
     static constexpr ChannelData fgChannelData[]{
         // f0(500)
@@ -377,8 +370,5 @@ private:
     };
     // clang-format on
 };
-
-static_assert(ssize(FixedG4HadronDecayData::ChannelTable()) == FixedG4HadronDecayData::ChannelCount());
-static_assert(ssize(FixedG4HadronDecayData::StateTable()) == FixedG4HadronDecayData::StateCount());
 
 } // namespace Mustard::Geant4X::inline Physics::inline HadronDecayData

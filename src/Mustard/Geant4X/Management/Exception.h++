@@ -1,6 +1,6 @@
 // -*- C++ -*-
 //
-// Copyright (C) 2020-2026  Shihan Zhao and contributors
+// Copyright (C) 2020-2027  Shihan Zhao and contributors
 //
 // This file is part of Mustard, an offline software framework for HEP experiments.
 //
@@ -26,69 +26,62 @@
 namespace Mustard::Geant4X::inline Management {
 
 /// @brief Issue a G4Exception with Mustard-level logging.
-///
-/// Calls the appropriate Mustard print function (`PrintWarning` for `JustWarning`,
-/// `PrintError` for all other severities except `IgnoreTheIssue`) before invoking
-/// `G4Exception`.
-///
+/// @details Fatal severities terminate the process by `SIGABRT`.
 /// @param severity The G4Exception severity.
-/// @param code     The exception code, a stable identifier. The recommended format is
-///                 `ApplicationOrLibrary.ClassOrModule.Description`, for example
-///                 `Mustard.HadronDecayMakeSpinPhysics.HadronNotDefined`.
-/// @param message  The exception message.
-/// @param loc      Source location of the call site. Default is current.
-auto Exception(G4ExceptionSeverity severity,
-               const std::string& code,
-               const std::string& message,
+/// @param code The exception code.
+/// @param message The exception message.
+/// @param loc The call site.
+auto Exception(G4ExceptionSeverity severity, const std::string& code, const std::string& message,
                const std::source_location& loc = std::source_location::current()) -> void;
 
-/// @brief Issue a G4Exception with Mustard-level logging, severity fixed at compile time.
-///
-/// Equivalent to `Exception(S, code, message, loc)`, but the severity is a template
-/// argument rather than a runtime parameter. Useful when the severity is known statically.
-///
-/// @tparam S       The G4Exception severity (compile-time constant).
-/// @param code     The exception code, a stable identifier. The recommended format is
-///                 `ApplicationOrLibrary.ClassOrModule.Description`, for example
-///                 `Mustard.HadronDecayMakeSpinPhysics.HadronNotDefined`.
-/// @param message  The exception message.
-/// @param loc      Source location of the call site. Default is current.
+/// @brief Issue a non-fatal G4Exception with Mustard-level logging.
+/// @tparam S The G4Exception severity.
+/// @param code The exception code.
+/// @param message The exception message.
+/// @param loc The call site.
 template<G4ExceptionSeverity S>
-auto Exception(const std::string& code,
-               const std::string& message,
+    requires(S != FatalException and S != FatalErrorInArgument)
+auto Exception(const std::string& code, const std::string& message,
                const std::source_location& loc = std::source_location::current()) -> void { Exception(S, code, message, loc); }
 
+/// @brief Issue a fatal G4Exception with Mustard-level logging, terminating the process by `SIGABRT`.
+/// @tparam S The G4Exception severity.
+/// @param code The exception code.
+/// @param message The exception message.
+/// @param loc The call site.
+template<G4ExceptionSeverity S>
+    requires(S == FatalException or S == FatalErrorInArgument)
+[[noreturn]] auto Exception(const std::string& code, const std::string& message,
+                            const std::source_location& loc = std::source_location::current()) -> void;
+
 /// @brief Issue a G4Exception with Mustard-level logging, only from the master process.
-///
-/// Identical to `Exception`, but the call (both the Mustard print and the `G4Exception`
-/// invocation) only executes when MPI is unavailable or the current process has rank 0.
-///
+/// @details Fatal severities must be called on every rank; every calling process terminates by `SIGABRT`.
 /// @param severity The G4Exception severity.
-/// @param code     The exception code, a stable identifier. The recommended format is
-///                 `ApplicationOrLibrary.ClassOrModule.Description`, for example
-///                 `Mustard.HadronDecayMakeSpinPhysics.HadronNotDefined`.
-/// @param message  The exception message.
-/// @param loc      Source location of the call site. Default is current.
-auto MasterException(G4ExceptionSeverity severity,
-                     const std::string& code,
-                     const std::string& message,
+/// @param code The exception code.
+/// @param message The exception message.
+/// @param loc The call site.
+auto MasterException(G4ExceptionSeverity severity, const std::string& code, const std::string& message,
                      const std::source_location& loc = std::source_location::current()) -> void;
 
-/// @brief Issue a G4Exception with Mustard-level logging, only from the master process,
-///        severity fixed at compile time.
-///
-/// Equivalent to `MasterException(S, code, message, loc)`, but the severity is a template
-/// argument. Combines the master-process guard with a compile-time severity.
-///
-/// @tparam S       The G4Exception severity (compile-time constant).
-/// @param code     The exception code, a stable identifier. The recommended format is
-///                 `ApplicationOrLibrary.ClassOrModule.Description`, for example
-///                 `Mustard.HadronDecayMakeSpinPhysics.HadronNotDefined`.
-/// @param message  The exception message.
-/// @param loc      Source location of the call site. Default is current.
+/// @brief Issue a non-fatal G4Exception with Mustard-level logging, only from the master process.
+/// @tparam S The G4Exception severity.
+/// @param code The exception code.
+/// @param message The exception message.
+/// @param loc The call site.
 template<G4ExceptionSeverity S>
-auto MasterException(const std::string& code,
-                     const std::string& message,
+    requires(S != FatalException and S != FatalErrorInArgument)
+auto MasterException(const std::string& code, const std::string& message,
                      const std::source_location& loc = std::source_location::current()) -> void { MasterException(S, code, message, loc); }
+
+/// @brief Issue a fatal G4Exception with Mustard-level logging from the master process.
+/// @details Every rank must call this overload; every calling process terminates by `SIGABRT`.
+/// @tparam S The G4Exception severity.
+/// @param code The exception code.
+/// @param message The exception message.
+/// @param loc The call site.
+template<G4ExceptionSeverity S>
+    requires(S == FatalException or S == FatalErrorInArgument)
+[[noreturn]] auto MasterException(const std::string& code, const std::string& message,
+                                  const std::source_location& loc = std::source_location::current()) -> void;
 
 } // namespace Mustard::Geant4X::inline Management

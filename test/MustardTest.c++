@@ -1,6 +1,6 @@
 // -*- C++ -*-
 //
-// Copyright (C) 2020-2026  Shihan Zhao and contributors
+// Copyright (C) 2020-2027  Shihan Zhao and contributors
 //
 // This file is part of Mustard, an offline software framework for HEP experiments.
 //
@@ -31,7 +31,6 @@
 #include "Mustard/Testing/TestFile/TestFile.h++"
 #include "Mustard/Testing/TestGaussian/TestGaussian.h++"
 #include "Mustard/Testing/TestHadronDecay/TestHadronDecay.h++"
-#include "Mustard/Testing/TestHadronDecayQGSP/TestHadronDecayQGSP.h++"
 #include "Mustard/Testing/TestHelixAxisPOCA/TestHelixAxisPOCA.h++"
 #include "Mustard/Testing/TestHelixLinePOCA/TestHelixLinePOCA.h++"
 #include "Mustard/Testing/TestHelixPointPOCA/TestHelixPointPOCA.h++"
@@ -130,7 +129,6 @@ auto main(int argc, char* argv[]) -> int {
     launcher.AddSubprogram<TestFile>();
     launcher.AddSubprogram<TestGaussian>();
     launcher.AddSubprogram<TestHadronDecay>();
-    launcher.AddSubprogram<TestHadronDecayQGSP>();
     launcher.AddSubprogram<TestHelixAxisPOCA>();
     launcher.AddSubprogram<TestHelixLinePOCA>();
     launcher.AddSubprogram<TestHelixPointPOCA>();

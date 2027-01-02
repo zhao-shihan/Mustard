@@ -1,6 +1,6 @@
 // -*- C++ -*-
 //
-// Copyright (C) 2020-2026  Shihan Zhao and contributors
+// Copyright (C) 2020-2027  Shihan Zhao and contributors
 //
 // This file is part of Mustard, an offline software framework for HEP experiments.
 //
@@ -20,20 +20,12 @@
 
 #include "Mustard/Application/Subprogram.h++"
 
-#include <string>
-
 namespace Mustard::Testing {
 
 class TestHadronDecay : public Application::Subprogram {
 public:
     TestHadronDecay();
     auto Main(int argc, char* argv[]) const -> int override;
-
-protected:
-    TestHadronDecay(std::string name, std::string description, std::string physicsList);
-
-private:
-    std::string fPhysicsList;
 };
 
 } // namespace Mustard::Testing

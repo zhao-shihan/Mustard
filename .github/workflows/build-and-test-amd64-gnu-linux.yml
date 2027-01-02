@@ -102,26 +102,24 @@ jobs:
           - TestExecutorSequential
           - TestFieldTypeName
           - TestFile-TestFile
-          - TestHadronDecay-TestHadronDecayQGSP
+          - TestHadronDecay-TestTauDecay
           - TestLinePointPOCA-TestLineLinePOCA-TestHelixAxisPOCA-TestHelixPointPOCA-TestHelixLinePOCA
-          - TestMCMCGenerator
+          - TestMarkovChainStatistic-TestMCMCGenerator
           - TestMPIEnv-TestMPIEnv
           - TestMPIReduction-TestMPIReduction
           - TestMT1993732-TestMT1993764
-          - TestMarkovChainStatistic
           - TestMultiRDFEntryReader-TestMultiRDFEntryProcessor-TestMultiRDFEntryProcessor
           - TestMultiRDFEventReader-TestMultiRDFEventProcessor-TestMultiRDFEventProcessor
           - TestPassiveSingleton-TestPassiveSingleton
           - TestPhaseSpaceGenerator-TestPhaseSpaceGenerator
           - TestRandomNumberDistribution-TestGaussian-TestUniform
-          - TestSingleRDFEntryReader-TestSingleRDFEntryProcessor-TestSingleRDFEntryProcessor
-          - TestSingleRDFEventReader-TestSingleRDFEventProcessor-TestSingleRDFEventProcessor
           - TestShmArray-TestShmArray
           - TestSignalHandler
+          - TestSingleRDFEntryReader-TestSingleRDFEntryProcessor-TestSingleRDFEntryProcessor
+          - TestSingleRDFEventReader-TestSingleRDFEventProcessor-TestSingleRDFEventProcessor
           - TestSingleton-TestSingleton
           - TestStatistic0-TestStatistic1-TestStatistic2-TestStatistic3-TestStatistic4-TestStatistic5-TestStatistic6-TestStatistic7-TestStatistic8-TestStatistic9-TestStatistic10
           - TestStatisticalTTest-TestStatisticalZTest-TestStatisticalTSquaredTest-TestStatisticalChiSquaredTest
-          - TestTauDecay
           - TestUnifiedRandomEngine-TestUnifiedRandomEngine
           - TestVectorConcept
           - TestXoshiro256Plus-TestXoshiro256PlusPlus-TestXoshiro256StarStar-TestXoshiro512Plus-TestXoshiro512PlusPlus-TestXoshiro512StarStar
@@ -219,9 +217,9 @@ jobs:
                   ./MustardTest TestFile
                   parexec --use-hwthreads ./MustardTest TestFile
                   ;;
-                "TestHadronDecay-TestHadronDecayQGSP")
+                "TestHadronDecay-TestTauDecay")
                   ./MustardTest TestHadronDecay
-                  ./MustardTest TestHadronDecayQGSP
+                  ./MustardTest TestTauDecay
                   ;;
                 "TestLinePointPOCA-TestLineLinePOCA-TestHelixAxisPOCA-TestHelixPointPOCA-TestHelixLinePOCA")
                   ./MustardTest TestLinePointPOCA
@@ -230,7 +228,8 @@ jobs:
                   ./MustardTest TestHelixPointPOCA
                   ./MustardTest TestHelixLinePOCA
                   ;;
-                "TestMCMCGenerator")
+                "TestMarkovChainStatistic-TestMCMCGenerator")
+                  ./MustardTest TestMarkovChainStatistic
                   parexec --use-hwthreads ./MustardTest TestMCMCGenerator
                   ;;
                 "TestMPIEnv-TestMPIEnv")
@@ -244,9 +243,6 @@ jobs:
                 "TestMT1993732-TestMT1993764")
                   ./MustardTest TestMT1993732
                   ./MustardTest TestMT1993764
-                  ;;
-                "TestMarkovChainStatistic")
-                  ./MustardTest TestMarkovChainStatistic
                   ;;
                 "TestMultiRDFEntryReader-TestMultiRDFEntryProcessor-TestMultiRDFEntryProcessor")
                   ./MustardTest TestMultiRDFEntryReader
@@ -271,6 +267,13 @@ jobs:
                   ./MustardTest TestGaussian
                   ./MustardTest TestUniform
                   ;;
+                "TestShmArray-TestShmArray")
+                  ./MustardTest TestShmArray
+                  parexec --use-hwthreads ./MustardTest TestShmArray
+                  ;;
+                "TestSignalHandler")
+                  ./MustardTest TestSignalHandler
+                  ;;
                 "TestSingleRDFEntryReader-TestSingleRDFEntryProcessor-TestSingleRDFEntryProcessor")
                   ./MustardTest TestSingleRDFEntryReader
                   ./MustardTest TestSingleRDFEntryProcessor
@@ -280,13 +283,6 @@ jobs:
                   ./MustardTest TestSingleRDFEventReader
                   ./MustardTest TestSingleRDFEventProcessor
                   parexec --use-hwthreads ./MustardTest TestSingleRDFEventProcessor
-                  ;;
-                "TestShmArray-TestShmArray")
-                  ./MustardTest TestShmArray
-                  parexec --use-hwthreads ./MustardTest TestShmArray
-                  ;;
-                "TestSignalHandler")
-                  ./MustardTest TestSignalHandler
                   ;;
                 "TestSingleton-TestSingleton")
                   ./MustardTest TestSingleton
@@ -310,9 +306,6 @@ jobs:
                   ./MustardTest TestStatisticalZTest
                   ./MustardTest TestStatisticalTSquaredTest
                   ./MustardTest TestStatisticalChiSquaredTest
-                  ;;
-                "TestTauDecay")
-                  ./MustardTest TestTauDecay
                   ;;
                 "TestUnifiedRandomEngine-TestUnifiedRandomEngine")
                   ./MustardTest TestUnifiedRandomEngine

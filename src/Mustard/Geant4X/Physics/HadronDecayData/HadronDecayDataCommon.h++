@@ -1,6 +1,6 @@
 // -*- C++ -*-
 //
-// Copyright (C) 2020-2026  Shihan Zhao and contributors
+// Copyright (C) 2020-2027  Shihan Zhao and contributors
 //
 // This file is part of Mustard, an offline software framework for HEP experiments.
 //
@@ -87,18 +87,12 @@ public:
     static constexpr auto DynamicMassFloorFactor() -> auto { return fgDynamicMassFloorFactor; }
     /// @brief Returns the relative daughter-width threshold for broad-daughter sampling.
     static constexpr auto DynamicMassRelativeWidthThreshold() -> auto { return fgDynamicMassRelativeWidthThreshold; }
-    /// @brief Returns the PDG edition of the source tables.
-    static constexpr auto PDGEdition() -> auto { return fgPDGEdition; }
-    /// @brief Returns the Geant4 version for which the tables were validated.
-    static constexpr auto G4Version() -> auto { return fgG4Version; }
 
 private:
     static constexpr int fgPhaseSpaceMaxDaughters{12};
     static constexpr int fgShortLivedDecayMaxDaughters{4};
     static constexpr double fgDynamicMassFloorFactor{2.5};
     static constexpr double fgDynamicMassRelativeWidthThreshold{0.001};
-    static constexpr std::string_view fgPDGEdition{"2026"};
-    static constexpr std::string_view fgG4Version{"11.5.0"};
 };
 
 static_assert(HadronDecayDataCommon::ShortLivedDecayMaxDaughters() <= HadronDecayDataCommon::PhaseSpaceMaxDaughters());

@@ -1,6 +1,6 @@
 // -*- C++ -*-
 //
-// Copyright (C) 2020-2026  Shihan Zhao and contributors
+// Copyright (C) 2020-2027  Shihan Zhao and contributors
 //
 // This file is part of Mustard, an offline software framework for HEP experiments.
 //
@@ -37,7 +37,6 @@ auto MuonNeutrinolessDoubleRadiativeDecayChannel::DaughterLeptonName(std::string
         Exception<FatalException>(
             "Mustard.MuonNeutrinolessDoubleRadiativeDecayChannel.InvalidParentParticle",
             fmt::format("Parent particle is not mu- or mu+ but {}.", parentName));
-        return {};
     }
 }
 
